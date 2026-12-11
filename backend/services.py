@@ -14,7 +14,7 @@ from src.simulation import (
     latest_warehouse_stock,
 )
 from src.config import SCENARIOS, DISTRICTS, WAREHOUSES
-from backend.models import ScenarioRun, DistrictResult, AllocationRoute
+from backend.models import ScenarioRun, DistrictResult, AllocationRoute, BaselineRoute
 
 
 def list_scenarios():
@@ -105,6 +105,12 @@ def execute_and_save_scenario(db: Session, scenario_name: str) -> ScenarioRun:
 
     for route in result["optimized"]["routes"]:
         run.routes.append(AllocationRoute(
+            warehouse=route["warehouse"],
+            district=route["district"],
+            quantity=route["quantity"],
+        ))
+    for route in result["baseline"]["routes"]:
+        run.baseline_routes.append(BaselineRoute(
             warehouse=route["warehouse"],
             district=route["district"],
             quantity=route["quantity"],

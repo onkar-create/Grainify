@@ -44,6 +44,11 @@ class ScenarioRun(Base):
     routes = relationship(
         "AllocationRoute", back_populates="run", cascade="all, delete-orphan"
     )
+    # Today's proportional method's shipments, for the before/after comparison.
+    # Empty for runs saved before this table existed.
+    baseline_routes = relationship(
+        "BaselineRoute", back_populates="run", cascade="all, delete-orphan"
+    )
 
 
 class DistrictResult(Base):
@@ -69,7 +74,21 @@ class DistrictResult(Base):
     run = relationship("ScenarioRun", back_populates="district_results")
 
 
-class AllocationRoute(Base):
+class _RoutePricing:
+    """Distance and transport cost of a warehouse -> district shipment."""
+
+    @property
+    def distance_km(self):
+        return WAREHOUSE_DISTRICT_DISTANCE_KM.get(self.warehouse, {}).get(self.district)
+
+    @property
+    def cost(self):
+        """Transport cost (INR) of this route, at the same rate the optimizer used."""
+        km = self.distance_km
+        return None if km is None else self.quantity * route_cost_per_tonne(km)
+
+
+class AllocationRoute(_RoutePricing, Base):
     """One warehouse -> district edge in the optimized plan (map view, CSV export)."""
 
     __tablename__ = "allocation_routes"
@@ -82,12 +101,16 @@ class AllocationRoute(Base):
 
     run = relationship("ScenarioRun", back_populates="routes")
 
-    @property
-    def distance_km(self):
-        return WAREHOUSE_DISTRICT_DISTANCE_KM.get(self.warehouse, {}).get(self.district)
 
-    @property
-    def cost(self):
-        """Transport cost (INR) of this route, at the same rate the optimizer used."""
-        km = self.distance_km
-        return None if km is None else self.quantity * route_cost_per_tonne(km)
+class BaselineRoute(_RoutePricing, Base):
+    """One warehouse -> district shipment made by today's proportional method."""
+
+    __tablename__ = "baseline_routes"
+
+    id = Column(Integer, primary_key=True, index=True)
+    run_id = Column(Integer, ForeignKey("scenario_runs.id"))
+    warehouse = Column(String, nullable=False)
+    district = Column(String, nullable=False)
+    quantity = Column(Float, nullable=False)
+
+    run = relationship("ScenarioRun", back_populates="baseline_routes")

@@ -1153,3 +1153,18 @@ thead th .cell-sub {
   opacity: 0.45;
   cursor: not-allowed;
 }
+
+/* Shipments: before and after side by side for one district (stacked when the card is
+   too narrow for two full tables), a switch statewide. */
+.shipments-compare {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(530px, 100%), 1fr));
+  gap: 20px 24px;
+}
+
+.plan-toggle {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+}

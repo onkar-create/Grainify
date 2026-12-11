@@ -159,6 +159,27 @@ def test_same_grain_costs_less_with_min_cost_routing():
     assert sum(same["district_cost"].values()) == pytest.approx(same["total_cost"])
 
 
+def test_baseline_shipments_match_its_totals():
+    """The baseline's shipments (shown on the dashboard as Before) are the ones its
+    totals come from: same example as above, Jalna from Latur and Beed from Nanded."""
+    supply = {"WH_Latur": 1500.0, "WH_Nanded": 3000.0}
+    demand = {"Jalna": 1500.0, "Beed": 1500.0, "Nanded": 1500.0}
+
+    baseline = baseline_proportional_allocation(supply, demand)
+    shipped = {(r["warehouse"], r["district"]): r["quantity"] for r in baseline["routes"]}
+
+    assert shipped == pytest.approx({
+        ("WH_Latur", "Jalna"): 1500.0,
+        ("WH_Nanded", "Beed"): 1500.0,
+        ("WH_Nanded", "Nanded"): 1500.0,
+    })
+    for district in demand:
+        received = sum(q for (_, d), q in shipped.items() if d == district)
+        assert received == pytest.approx(baseline["allocation"][district])
+    cost = sum(q * route_cost_per_tonne(WAREHOUSE_DISTRICT_DISTANCE_KM[wh][d]) for (wh, d), q in shipped.items())
+    assert cost == pytest.approx(baseline["total_cost"])
+
+
 def test_optimized_plan_is_the_cheapest_routing_of_its_own_amounts():
     """The two-stage plan (guaranteed minimum, then top-up) must not cost more than one
     Min-Cost Max-Flow over the same final amounts."""

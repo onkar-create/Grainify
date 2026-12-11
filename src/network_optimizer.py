@@ -273,6 +273,7 @@ def baseline_proportional_allocation(supply: dict, demand: dict) -> dict:
     fulfilled = {d: 0.0 for d in demand}
     district_cost = {d: 0.0 for d in demand}
     total_cost = 0.0
+    routes = {}  # {(warehouse, district): tonnes}, the shipments it makes
 
     for district, target in target_allocation.items():
         candidates = sorted(
@@ -291,6 +292,7 @@ def baseline_proportional_allocation(supply: dict, demand: dict) -> dict:
             take = min(available, need)
             if take > 0:
                 remaining_supply[wh] -= take
+                routes[(wh, district)] = routes.get((wh, district), 0.0) + take
                 fulfilled[district] += take
                 district_cost[district] += take * route_cost_per_tonne(km)
                 total_cost += take * route_cost_per_tonne(km)
@@ -304,4 +306,9 @@ def baseline_proportional_allocation(supply: dict, demand: dict) -> dict:
         "total_unmet": sum(unmet.values()),
         "total_cost": total_cost,
         "district_cost": district_cost,
+        # The shipments behind those totals, in the same shape as the optimized plan's.
+        "routes": [
+            {"warehouse": wh, "district": district, "quantity": qty}
+            for (wh, district), qty in routes.items()
+        ],
     }

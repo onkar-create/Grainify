@@ -184,6 +184,16 @@ def test_district_and_route_costs_add_up(client, token):
     assert sum(d["baseline_cost"] for d in districts) == pytest.approx(run["baseline_cost"], rel=1e-6)
     assert all(r["distance_km"] is not None for r in run["routes"])
     assert sum(r["cost"] for r in run["routes"]) == pytest.approx(run["optimized_cost"], rel=1e-6)
+    # Before (today's method) shipments: they add up to its per-district amounts and cost.
+    before = run["baseline_routes"]
+    assert len(before) > 0 and all(r["quantity"] > 0 and r["distance_km"] is not None for r in before)
+    assert sum(r["cost"] for r in before) == pytest.approx(run["baseline_cost"], rel=1e-6)
+    for d in districts:
+        received = sum(r["quantity"] for r in before if r["district"] == d["district"])
+        assert received == pytest.approx(d["baseline_allocation"], abs=1e-6)
+    # Saved with the run, so History shows them too.
+    detail = client.get(f"/api/history/{run['id']}", headers=auth_headers(token)).json()
+    assert len(detail["baseline_routes"]) == len(before)
 
 
 def test_demand_history(client, token):

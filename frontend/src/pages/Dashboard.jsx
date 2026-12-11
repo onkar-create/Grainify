@@ -144,6 +144,8 @@ export default function Dashboard() {
   // "Show every district" toggles for the sections that narrow to the selected district.
   const [showAllForecast, setShowAllForecast] = useState(false);
   const [showAllShortage, setShowAllShortage] = useState(false);
+  // Statewide shipments table: Grainify's plan ("after") or today's method ("before").
+  const [shipmentsPlan, setShipmentsPlan] = useState("after");
 
   const loadScenarios = () => {
     setScenariosError(null);
@@ -226,6 +228,11 @@ export default function Dashboard() {
   const districtResult = result?.district_results.find((d) => d.district === selectedDistrict);
   const districtPrediction = prediction?.district_demand.find((d) => d.district === selectedDistrict);
   const districtRoutes = (result?.routes || []).filter((r) => r.district === selectedDistrict);
+  // Today's method's shipments (runs saved before they were recorded have none).
+  const baselineRoutes = result?.baseline_routes || [];
+  const hasBaselineRoutes = baselineRoutes.length > 0;
+  const districtBaselineRoutes = baselineRoutes.filter((r) => r.district === selectedDistrict);
+  const baselineSharePct = result && result.total_demand > 0 ? Math.min(100, (100 * result.total_supply) / result.total_demand) : null;
   const stockByWarehouse = Object.fromEntries(warehouses.map((w) => [w.name, w.current_stock_tonnes]));
   const totalCurrentStock = warehouses.reduce((s, w) => s + (w.current_stock_tonnes || 0), 0);
 
@@ -644,7 +651,13 @@ export default function Dashboard() {
             )}
             <div className="card chart-card" style={{ marginBottom: 24 }}>
               <div className="predict-header">
-                <h3>{isDistrict ? `Shipments to ${selectedDistrict}` : "Shipments in the optimized plan"}</h3>
+                <h3>
+                  {isDistrict
+                    ? `Shipments to ${selectedDistrict}: before vs after`
+                    : shipmentsPlan === "after"
+                      ? "Shipments in the optimized plan"
+                      : "Shipments with today's method"}
+                </h3>
                 <CsvButtons result={result} selectedDistrict={selectedDistrict} />
               </div>
               {!isDistrict && (
@@ -652,7 +665,66 @@ export default function Dashboard() {
                   All districts are selected. Choose a district in the District menu to download only its shipments.
                 </p>
               )}
-              <RoutesTable routes={isDistrict ? districtRoutes : result.routes} />
+              <p className="card-note" style={{ marginTop: 0 }}>
+                Before = today&apos;s proportional method, calculated by Grainify on the same stock and routes: every
+                district gets the same share of its demand
+                {baselineSharePct != null && ` (${baselineSharePct.toFixed(1)}%)`}, filled one district at a time from
+                the nearest warehouse that still has stock. After = Grainify&apos;s Min-Cost Max-Flow plan. The CSV
+                downloads contain the After plan.
+              </p>
+              {!hasBaselineRoutes && (
+                <p className="card-note">
+                  Today&apos;s method&apos;s shipments are not stored for this run. Restart the backend and click
+                  Optimize Distribution again to see them.
+                </p>
+              )}
+              {isDistrict ? (
+                <div className="shipments-compare">
+                  <div>
+                    <h4 className="mini-chart-title">Before: today&apos;s method</h4>
+                    {hasBaselineRoutes ? (
+                      <RoutesTable
+                        routes={districtBaselineRoutes}
+                        compact
+                        emptyText={`Today's method sends nothing to ${selectedDistrict}: the warehouses that reach it run out first.`}
+                      />
+                    ) : (
+                      <p className="card-note" style={{ margin: 0 }}>Not available for this run.</p>
+                    )}
+                  </div>
+                  <div>
+                    <h4 className="mini-chart-title">After: Grainify</h4>
+                    <RoutesTable
+                      routes={districtRoutes}
+                      compact
+                      emptyText={`Grainify's plan sends nothing to ${selectedDistrict}.`}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <>
+                  <div className="plan-toggle" role="group" aria-label="Whose shipments to show">
+                    <button
+                      className={`btn ${shipmentsPlan === "after" ? "btn-primary" : "btn-ghost"}`}
+                      aria-pressed={shipmentsPlan === "after"}
+                      onClick={() => setShipmentsPlan("after")}
+                    >
+                      After: Grainify ({result.routes.length} shipments)
+                    </button>
+                    <button
+                      className={`btn ${shipmentsPlan === "before" ? "btn-primary" : "btn-ghost"}`}
+                      aria-pressed={shipmentsPlan === "before"}
+                      disabled={!hasBaselineRoutes}
+                      onClick={() => setShipmentsPlan("before")}
+                    >
+                      Before: today&apos;s method ({baselineRoutes.length} shipments)
+                    </button>
+                  </div>
+                  <RoutesTable
+                    routes={shipmentsPlan === "before" && hasBaselineRoutes ? baselineRoutes : result.routes}
+                  />
+                </>
+              )}
             </div>
           </>
         ) : (

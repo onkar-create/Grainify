@@ -83,6 +83,8 @@ class ScenarioRunOut(BaseModel):
     same_grain_cost: Optional[float] = None
     district_results: List[DistrictResultOut] = []
     routes: List[AllocationRouteOut] = []
+    # Today's proportional method's shipments (empty for runs saved before they were kept).
+    baseline_routes: List[AllocationRouteOut] = []
 
 
 class ScenarioRunSummary(BaseModel):
