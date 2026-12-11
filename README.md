@@ -6,6 +6,24 @@ district-wise grain demand with a CatBoost model and reallocates grain stocks fr
 warehouses to districts using a Min-Cost Max-Flow network optimization, minimizing both
 transport cost and unmet demand.
 
+## PBL submission
+
+**GrainyFy: Optimization of Food Grain Distribution Network using AI and Network Flow
+Algorithms during El Niño Scarcity**
+K J Somaiya Institute of Technology, Department of Artificial Intelligence and Data Science ·
+Group 15: Arya Parmar, Shravani Dhuri, Onkar Gajulwar · Guide: Prof. Deepali Chavan
+
+| # | Item | Where |
+| --- | --- | --- |
+| 1 | One page document | [Documents/1_One_Page_Document](Documents/1_One_Page_Document) |
+| 2 | Scan copy of logbook | To be added |
+| 3 | Report | [Documents/3_Report](Documents/3_Report) |
+| 4 | PPT | [Documents/4_PPT](Documents/4_PPT) |
+| 5 | Code with datasets | This repository: [`src/`](src) (forecasting and optimizer), [`backend/`](backend), [`frontend/`](frontend), [`tests/`](tests); datasets in [`data/`](data), trained model in [`models/`](models) |
+| 6 | Research paper | [Documents/6_Research_Paper](Documents/6_Research_Paper) |
+| 7 | Poster | [Documents/7_Poster](Documents/7_Poster) |
+| 8 | IEEE-format paper | [Documents/8_IEEE_Paper](Documents/8_IEEE_Paper) |
+
 ## Project structure
 
 ```
