@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 from backend import auth
 from backend.database import Base, engine, get_db, add_missing_columns
 from backend import models, schemas, services
-from src.config import DISTRICTS, WAREHOUSES, WAREHOUSE_DISTRICT_DISTANCE_KM
+from src.config import DISTRICTS, WAREHOUSE_DISTRICT_DISTANCE_KM
 
 Base.metadata.create_all(bind=engine)
 add_missing_columns(engine)
@@ -95,11 +95,7 @@ def get_districts(_: models.User = Depends(get_current_user)):
 
 @app.get("/api/warehouses")
 def get_warehouses(_: models.User = Depends(get_current_user)):
-    stock = services.warehouse_stock()
-    return [
-        {"name": name, **meta, "current_stock_tonnes": stock.get(name, 0.0)}
-        for name, meta in WAREHOUSES.items()
-    ]
+    return services.warehouses()
 
 
 @app.get("/api/demand-history", response_model=schemas.DemandHistoryOut)

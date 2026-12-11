@@ -13,7 +13,7 @@ from src.simulation import (
     compare_scenarios as _compare_scenarios,
     latest_warehouse_stock,
 )
-from src.config import SCENARIOS, DISTRICTS
+from src.config import SCENARIOS, DISTRICTS, WAREHOUSES
 from backend.models import ScenarioRun, DistrictResult, AllocationRoute
 
 
@@ -23,6 +23,24 @@ def list_scenarios():
 
 def warehouse_stock() -> dict:
     return latest_warehouse_stock()
+
+
+def warehouses() -> list:
+    """Every warehouse with its capacity and latest stock, split into wheat and rice
+    using the warehouse's (illustrative) wheat share."""
+    stock = latest_warehouse_stock()
+    out = []
+    for name, meta in WAREHOUSES.items():
+        total = float(stock.get(name, 0.0))
+        wheat = round(total * meta["wheat_share"], 1)
+        out.append({
+            "name": name,
+            **meta,
+            "current_stock_tonnes": total,
+            "wheat_stock_tonnes": wheat,
+            "rice_stock_tonnes": round(total - wheat, 1),
+        })
+    return out
 
 
 def demand_history(district: str = None, months: int = 24) -> dict:

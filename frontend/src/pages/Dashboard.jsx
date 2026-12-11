@@ -7,6 +7,12 @@ import BeforeAfter from "../components/BeforeAfter";
 import AllocationMap from "../components/AllocationMap";
 import RoutesTable from "../components/RoutesTable";
 import ScenarioImpact from "../components/ScenarioImpact";
+import WarehousePanel from "../components/WarehousePanel";
+import Recommendations from "../components/Recommendations";
+import RiskMap from "../components/RiskMap";
+import ShortageTable from "../components/ShortageTable";
+import StatusBadge from "../components/StatusBadge";
+import { RISK_LEVELS, countByRisk } from "../risk";
 import { downloadDistributionPlanCsv } from "../csvExport";
 
 const fmtTonnes = (v) => `${Math.round(v).toLocaleString()} t`;
@@ -16,14 +22,6 @@ const prettyScenario = (name) => name.replace("El Nino", "El Niño");
 
 function fmtMonth(isoDate) {
   return new Date(`${isoDate}T00:00:00Z`).toLocaleString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
-}
-
-function districtStatus(d) {
-  if (d.demand <= 0) return { emoji: "🟢", label: "Surplus" };
-  const unmetPct = d.optimized_unmet / d.demand;
-  if (unmetPct <= 0.02) return { emoji: "🟢", label: "Surplus" };
-  if (unmetPct <= 0.2) return { emoji: "🟡", label: "Moderate" };
-  return { emoji: "🔴", label: "Deficit" };
 }
 
 function RetryBanner({ message, onRetry }) {
@@ -154,9 +152,7 @@ export default function Dashboard() {
   const baselineDelivered = result ? result.total_demand - result.baseline_unmet : 0;
   const optimizedDelivered = result ? result.total_demand - result.optimized_unmet : 0;
 
-  const districtsAtRisk = result
-    ? result.district_results.filter((d) => districtStatus(d).label !== "Surplus").length
-    : null;
+  const riskCounts = result ? countByRisk(result.district_results) : null;
 
   // ---------- 1. Scenario Dashboard KPIs ----------
   let kpiDemand = null;
@@ -243,8 +239,8 @@ export default function Dashboard() {
         <div>
           <h1 style={{ margin: "0 0 6px", fontSize: "1.7rem" }}>Scenario Dashboard</h1>
           <p style={{ color: "var(--text-muted)" }}>
-            Select Region &rarr; Predict Demand &rarr; Optimize Distribution &rarr; Before vs After &rarr; Optimized
-            Routes Map &rarr; Impact Analysis &rarr; Generate Report
+            Select Region &rarr; Predict Demand &rarr; Optimize Distribution &rarr; Recommendations &rarr; Shortage
+            Analysis &rarr; Before vs After &rarr; Optimized Routes Map &rarr; Impact Analysis &rarr; Generate Report
           </p>
         </div>
       </div>
@@ -298,7 +294,8 @@ export default function Dashboard() {
       </div>
       <p className="section-note">
         {districts.length || 35} districts · {warehouses.length || 7} FCI warehouses
-        {districtsAtRisk != null && ` · ${districtsAtRisk} districts with a shortage after optimization`}
+        {riskCounts &&
+          ` · after optimization: ${riskCounts.high} high shortage, ${riskCounts.medium} moderate, ${riskCounts.low} sufficient`}
       </p>
 
       <div className="card region-bar" style={{ marginBottom: 20 }}>
@@ -459,6 +456,16 @@ export default function Dashboard() {
         </div>
       )}
 
+      {/* Warehouses: the supply nodes, with what's left once a plan exists */}
+      {warehouses.length > 0 && (
+        <WarehousePanel
+          warehouses={warehouses}
+          result={result}
+          districts={districts}
+          selectedDistrict={selectedDistrict}
+        />
+      )}
+
       {optimizing && !result && (
         <div className="state">
           <div className="spinner" />
@@ -468,6 +475,37 @@ export default function Dashboard() {
 
       {result && (
         <>
+          <Recommendations
+            result={result}
+            districts={districts}
+            warehouses={warehouses}
+            selectedDistrict={selectedDistrict}
+          />
+
+          {/* Shortage analysis: risk heatmap + table */}
+          <h2 className="section-title">Food Grain Shortage Analysis</h2>
+          <p className="section-note">
+            Each district&apos;s shortage after the optimized plan, as a share of its predicted demand.
+          </p>
+          <div className="risk-summary">
+            {RISK_LEVELS.map((l) => (
+              <StatusBadge key={l.key} level={l}>
+                {riskCounts[l.key]} {l.label.toLowerCase()} ({l.range})
+              </StatusBadge>
+            ))}
+          </div>
+          <div className="card chart-card" style={{ marginBottom: 24 }}>
+            <h3>District-wise Risk Heatmap</h3>
+            <RiskMap result={result} focusDistrict={selectedDistrict || null} onSelectDistrict={setSelectedDistrict} />
+          </div>
+          <div className="card chart-card" style={{ marginBottom: 24 }}>
+            <h3>Shortage by district</h3>
+            <p className="card-note">
+              Highest shortage first. &ldquo;Before Grainify&rdquo; is the shortage with today&apos;s proportional method.
+            </p>
+            <ShortageTable result={result} selectedDistrict={selectedDistrict} />
+          </div>
+
           {/* 7. Before vs After */}
           <h2 className="section-title">Before vs After Grainify — {scopeLabel}</h2>
           <p className="section-note">
@@ -500,10 +538,10 @@ export default function Dashboard() {
               <span className="legend-wh">W</span> FCI warehouse
               <span className="legend-dest" style={{ marginLeft: 12 }} /> Destination district
               <span className="legend-line" style={{ marginLeft: 12 }} /> Optimized route (thicker = more tonnes)
-              <span style={{ marginLeft: 12 }}>Shortage:</span>
-              <span className="map-legend-swatch" style={{ background: "#cde2fb" }} /> Low
-              <span className="map-legend-swatch" style={{ background: "#3987e5" }} /> Medium
-              <span className="map-legend-swatch" style={{ background: "#0d366b" }} /> High
+              <span style={{ marginLeft: 12 }}>District shading, share of demand unmet:</span>
+              <span className="map-legend-swatch" style={{ background: "#cde2fb" }} /> less
+              <span className="map-legend-swatch" style={{ background: "#3987e5" }} />
+              <span className="map-legend-swatch" style={{ background: "#0d366b" }} /> more
             </div>
             <h3 style={{ marginTop: 24 }}>
               {isDistrict ? `Shipments to ${selectedDistrict}` : "All shipments in the optimized plan"}
@@ -546,45 +584,6 @@ export default function Dashboard() {
             ) : (
               <DistrictChart data={districtData} />
             )}
-          </div>
-
-          <div className="card chart-card" style={{ marginBottom: 24 }}>
-            <h3>Supply-Demand Analysis</h3>
-            <p className="card-note">
-              🟢 Surplus/met &middot; 🟡 Moderate shortage &middot; 🔴 Critical deficit &mdash; based on unmet demand
-              after optimized distribution.
-            </p>
-            <div className="table-wrapper">
-              <table>
-                <thead>
-                  <tr>
-                    <th>District</th>
-                    <th>Status</th>
-                    <th>Demand</th>
-                    <th>Baseline alloc.</th>
-                    <th>Baseline unmet</th>
-                    <th>Optimized alloc.</th>
-                    <th>Optimized unmet</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sortedDistricts.map((d) => {
-                    const status = districtStatus(d);
-                    return (
-                      <tr key={d.district} className={d.district === selectedDistrict ? "table-row-highlight" : ""}>
-                        <td>{d.district}</td>
-                        <td>{status.emoji} {status.label}</td>
-                        <td>{fmtTonnes(d.demand)}</td>
-                        <td>{fmtTonnes(d.baseline_allocation)}</td>
-                        <td>{fmtTonnes(d.baseline_unmet)}</td>
-                        <td>{fmtTonnes(d.optimized_allocation)}</td>
-                        <td>{fmtTonnes(d.optimized_unmet)}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
           </div>
 
           <button className="btn btn-ghost" onClick={() => downloadDistributionPlanCsv(result)}>

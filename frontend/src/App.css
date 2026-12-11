@@ -750,3 +750,149 @@ thead th {
   border: 3px solid #fff7ec;
   box-shadow: 0 0 0 3px #b45309, 0 2px 6px rgba(0, 0, 0, 0.4);
 }
+
+/* ---------- Risk status badge (icon + label; colour never alone) ---------- */
+.status-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--text);
+  white-space: nowrap;
+}
+
+.status-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: #fff;
+  font-size: 0.7rem;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.status-medium .status-icon {
+  color: #23261f;
+}
+
+.risk-summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin: 0 0 16px;
+}
+
+/* ---------- Risk heatmap ---------- */
+.risk-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(240px, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+
+.risk-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  background: var(--surface);
+}
+
+.risk-facts {
+  display: grid;
+  grid-template-columns: auto auto;
+  gap: 6px 12px;
+  margin: 14px 0 0;
+  font-size: 0.88rem;
+}
+
+.risk-facts dt {
+  color: var(--text-muted);
+}
+
+.risk-facts dd {
+  margin: 0;
+  font-weight: 600;
+  text-align: right;
+}
+
+.risk-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.risk-legend .cell-sub {
+  margin-left: 24px;
+}
+
+@media (max-width: 860px) {
+  .risk-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ---------- Table helpers ---------- */
+.cell-sub {
+  display: block;
+  font-size: 0.78rem;
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.meter {
+  display: inline-block;
+  width: 40px;
+  height: 6px;
+  margin-right: 8px;
+  vertical-align: middle;
+  border-radius: 3px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: 3px;
+  background: #2563eb;
+}
+
+/* ---------- Recommendations ---------- */
+.rec-summary {
+  margin: 12px 0 0;
+  padding-left: 20px;
+  line-height: 1.55;
+}
+
+.rec-summary li + li {
+  margin-top: 6px;
+}
+
+.rec-list {
+  margin: 8px 0 0;
+  padding-left: 22px;
+}
+
+.rec-list li {
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.rec-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px 16px;
+  flex-wrap: wrap;
+}
+
+.rec-split {
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}

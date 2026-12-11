@@ -1,3 +1,5 @@
+import { riskLevel } from "./risk";
+
 function toCsvValue(v) {
   const s = String(v);
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
@@ -32,6 +34,7 @@ export function downloadDistributionPlanCsv(result) {
     "Optimized Allocation (t)",
     "Optimized Unmet (t)",
     "Optimized Transport Cost (INR)",
+    "Status",
   ]);
   for (const d of result.district_results) {
     rows.push([
@@ -43,6 +46,7 @@ export function downloadDistributionPlanCsv(result) {
       Math.round(d.optimized_allocation),
       Math.round(d.optimized_unmet),
       round(d.optimized_cost),
+      riskLevel(d.optimized_unmet, d.demand).label,
     ]);
   }
 

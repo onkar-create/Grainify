@@ -31,3 +31,27 @@ export function geoJsonDistrictFor(modelDistrictName) {
   }
   return modelDistrictName;
 }
+
+// Keeps a map locked to Maharashtra so the basemap can't be panned/zoomed out
+// into neighbouring states.
+export const MAHARASHTRA_BOUNDS = [
+  [14.8, 71.8],
+  [22.3, 81.2],
+];
+
+// The district boundaries are fetched once and shared by every map on the page.
+let geoPromise = null;
+export function loadMaharashtraGeo() {
+  if (!geoPromise) {
+    geoPromise = fetch("/geo/maharashtra_districts.geojson")
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        return r.json();
+      })
+      .catch((e) => {
+        geoPromise = null; // allow a retry on the next mount
+        throw e;
+      });
+  }
+  return geoPromise;
+}

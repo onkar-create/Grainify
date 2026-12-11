@@ -60,15 +60,17 @@ DISTRICTS = {
     "Sindhudurg":      {"state": "Maharashtra", "population": 849_651,    "base_demand_tonnes": 1100},
 }
 
-# Warehouse -> state, monthly stock capacity (tonnes). One per administrative division.
+# Warehouse -> state, region, monthly stock capacity (tonnes), and the share of its
+# stock that is wheat (the rest is rice). The FCI stock data only has total tonnes,
+# so the wheat/rice split is ILLUSTRATIVE — the optimizer plans total grain.
 WAREHOUSES = {
-    "WH_Latur":    {"state": "Maharashtra", "capacity_tonnes": 14000},
-    "WH_Nanded":   {"state": "Maharashtra", "capacity_tonnes": 16000},
-    "WH_Amravati": {"state": "Maharashtra", "capacity_tonnes": 18000},
-    "WH_Nagpur":   {"state": "Maharashtra", "capacity_tonnes": 19000},
-    "WH_Nashik":   {"state": "Maharashtra", "capacity_tonnes": 30000},
-    "WH_Pune":     {"state": "Maharashtra", "capacity_tonnes": 38000},
-    "WH_Mumbai":   {"state": "Maharashtra", "capacity_tonnes": 46000},
+    "WH_Latur":    {"state": "Maharashtra", "region": "Marathwada",          "capacity_tonnes": 14000, "wheat_share": 0.60},
+    "WH_Nanded":   {"state": "Maharashtra", "region": "Marathwada",          "capacity_tonnes": 16000, "wheat_share": 0.60},
+    "WH_Amravati": {"state": "Maharashtra", "region": "Vidarbha",            "capacity_tonnes": 18000, "wheat_share": 0.55},
+    "WH_Nagpur":   {"state": "Maharashtra", "region": "Vidarbha",            "capacity_tonnes": 19000, "wheat_share": 0.45},
+    "WH_Nashik":   {"state": "Maharashtra", "region": "North Maharashtra",   "capacity_tonnes": 30000, "wheat_share": 0.60},
+    "WH_Pune":     {"state": "Maharashtra", "region": "Western Maharashtra", "capacity_tonnes": 38000, "wheat_share": 0.60},
+    "WH_Mumbai":   {"state": "Maharashtra", "region": "Konkan",              "capacity_tonnes": 46000, "wheat_share": 0.55},
 }
 
 # Approximate road distance (km) from each warehouse to each district it can serve.

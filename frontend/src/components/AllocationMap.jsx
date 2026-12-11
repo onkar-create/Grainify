@@ -1,18 +1,17 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { MapContainer, TileLayer, GeoJSON, Marker, Polyline, CircleMarker, Tooltip, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
-import { WAREHOUSE_COORDS, modelDistrictsFor, geoJsonDistrictFor } from "../mapData";
+import {
+  WAREHOUSE_COORDS,
+  MAHARASHTRA_BOUNDS,
+  modelDistrictsFor,
+  geoJsonDistrictFor,
+  loadMaharashtraGeo,
+} from "../mapData";
 
 // Validated sequential blue ramp (dataviz skill palette, steps 100-700): lightest
 // = near-zero unmet demand, darkest = most severe shortage.
 const UNMET_RAMP = ["#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b"];
-
-// Keeps the map locked to Maharashtra so the basemap can't be panned/zoomed out
-// into neighbouring states (e.g. Rajasthan city labels showing up).
-const MAHARASHTRA_BOUNDS = [
-  [14.8, 71.8],
-  [22.3, 81.2],
-];
 
 function unmetColor(unmetPct) {
   const step = Math.min(UNMET_RAMP.length - 1, Math.floor(unmetPct * UNMET_RAMP.length));
@@ -58,8 +57,7 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
   }, [geoData]);
 
   useEffect(() => {
-    fetch("/geo/maharashtra_districts.geojson")
-      .then((r) => r.json())
+    loadMaharashtraGeo()
       .then(setGeoData)
       .catch(() => setGeoData(null));
   }, []);

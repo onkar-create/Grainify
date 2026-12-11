@@ -104,7 +104,13 @@ def test_warehouses(client, token):
     assert resp.status_code == 200
     data = resp.json()
     assert len(data) == 7
-    assert all(w["current_stock_tonnes"] > 0 for w in data)
+    for w in data:
+        assert w["current_stock_tonnes"] > 0
+        assert w["capacity_tonnes"] > 0
+        assert w["region"]
+        assert w["wheat_stock_tonnes"] > 0 and w["rice_stock_tonnes"] > 0
+        # The wheat/rice split must add back up to the warehouse's total stock.
+        assert abs(w["wheat_stock_tonnes"] + w["rice_stock_tonnes"] - w["current_stock_tonnes"]) < 0.2
 
 
 def test_scenarios(client, token):
