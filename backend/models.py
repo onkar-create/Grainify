@@ -5,6 +5,8 @@ from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey
 from sqlalchemy.orm import relationship
 
 from backend.database import Base
+from src.config import WAREHOUSE_DISTRICT_DISTANCE_KM
+from src.network_optimizer import route_cost_per_tonne
 
 
 class User(Base):
@@ -52,6 +54,10 @@ class DistrictResult(Base):
     baseline_unmet = Column(Float)
     optimized_allocation = Column(Float)
     optimized_unmet = Column(Float)
+    # Transport cost (INR) of the grain delivered to this district under each plan.
+    # Nullable: runs saved before these columns existed don't have them.
+    baseline_cost = Column(Float, nullable=True)
+    optimized_cost = Column(Float, nullable=True)
 
     run = relationship("ScenarioRun", back_populates="district_results")
 
@@ -68,3 +74,13 @@ class AllocationRoute(Base):
     quantity = Column(Float, nullable=False)
 
     run = relationship("ScenarioRun", back_populates="routes")
+
+    @property
+    def distance_km(self):
+        return WAREHOUSE_DISTRICT_DISTANCE_KM.get(self.warehouse, {}).get(self.district)
+
+    @property
+    def cost(self):
+        """Transport cost (INR) of this route, at the same rate the optimizer used."""
+        km = self.distance_km
+        return None if km is None else self.quantity * route_cost_per_tonne(km)

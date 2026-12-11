@@ -1,18 +1,22 @@
 import { useEffect, useState } from "react";
 import { api } from "../api";
 import KpiCard from "../components/KpiCard";
-import ComparisonBarChart from "../components/ComparisonBarChart";
 import DistrictChart from "../components/DistrictChart";
+import DemandTrendChart from "../components/DemandTrendChart";
+import BeforeAfter from "../components/BeforeAfter";
 import AllocationMap from "../components/AllocationMap";
+import RoutesTable from "../components/RoutesTable";
+import ScenarioImpact from "../components/ScenarioImpact";
 import { downloadDistributionPlanCsv } from "../csvExport";
 
 const fmtTonnes = (v) => `${Math.round(v).toLocaleString()} t`;
-const fmtRupees = (v) => `₹${Math.round(v).toLocaleString()}`;
-const fmtRupeesPerTonne = (v) => `₹${Math.round(v).toLocaleString()}/t`;
+const fmtPct = (v) => `${v.toFixed(1)}%`;
+const pct = (part, whole) => (whole > 0 ? (100 * part) / whole : null);
+const prettyScenario = (name) => name.replace("El Nino", "El Niño");
 
-// Mirrors src/config.py COST_PER_TONNE_PER_KM — used to estimate transport cost
-// for a single district client-side from quantity + distance, without a new API.
-const COST_PER_TONNE_PER_KM = 2.5;
+function fmtMonth(isoDate) {
+  return new Date(`${isoDate}T00:00:00Z`).toLocaleString("en-IN", { month: "short", year: "numeric", timeZone: "UTC" });
+}
 
 function districtStatus(d) {
   if (d.demand <= 0) return { emoji: "🟢", label: "Surplus" };
@@ -20,6 +24,17 @@ function districtStatus(d) {
   if (unmetPct <= 0.02) return { emoji: "🟢", label: "Surplus" };
   if (unmetPct <= 0.2) return { emoji: "🟡", label: "Moderate" };
   return { emoji: "🔴", label: "Deficit" };
+}
+
+function RetryBanner({ message, onRetry }) {
+  return (
+    <div className="error-banner">
+      {message}{" "}
+      <button className="btn btn-ghost" style={{ padding: "4px 14px", marginLeft: 8 }} onClick={onRetry}>
+        Retry
+      </button>
+    </div>
+  );
 }
 
 export default function Dashboard() {
@@ -40,21 +55,54 @@ export default function Dashboard() {
   const [warehouses, setWarehouses] = useState([]);
   const [showMaharashtraCharts, setShowMaharashtraCharts] = useState(false);
 
+  const [history, setHistory] = useState(null);
+  const [historyError, setHistoryError] = useState(null);
+
+  const [comparison, setComparison] = useState(null);
+  const [comparing, setComparing] = useState(false);
+  const [comparisonError, setComparisonError] = useState(null);
+
   const loadScenarios = () => {
     setScenariosError(null);
     api.getScenarios().then(setScenarios).catch((e) => setScenariosError(e.message));
   };
 
   useEffect(() => {
-    loadScenarios();
+    api.getScenarios().then(setScenarios).catch((e) => setScenariosError(e.message));
     api.getDistricts().then(setDistricts).catch(() => {});
     api.getWarehouses().then(setWarehouses).catch(() => {});
   }, []);
 
-  const totalStockCapacity = warehouses.reduce((s, w) => s + w.capacity_tonnes, 0);
-  const districtsAtRisk = result
-    ? result.district_results.filter((d) => districtStatus(d).label !== "Surplus").length
-    : null;
+  // Actual demand history for whatever is selected: one district, or all of Maharashtra.
+  useEffect(() => {
+    let ignore = false;
+    api
+      .getDemandHistory(selectedDistrict || null, 24)
+      .then((h) => {
+        if (!ignore) {
+          setHistory(h);
+          setHistoryError(null);
+        }
+      })
+      .catch((e) => {
+        if (!ignore) setHistoryError(e.message);
+      });
+    return () => {
+      ignore = true;
+    };
+  }, [selectedDistrict]);
+
+  const loadComparison = async () => {
+    setComparing(true);
+    setComparisonError(null);
+    try {
+      setComparison(await api.getScenarioComparison());
+    } catch (e) {
+      setComparisonError(e.message);
+    } finally {
+      setComparing(false);
+    }
+  };
 
   const handleScenarioChange = (name) => {
     setScenario(name);
@@ -69,8 +117,7 @@ export default function Dashboard() {
     setPredictError(null);
     setResult(null);
     try {
-      const data = await api.predictDemand(scenario);
-      setPrediction(data);
+      setPrediction(await api.predictDemand(scenario));
     } catch (e) {
       setPredictError(e.message);
     } finally {
@@ -82,8 +129,10 @@ export default function Dashboard() {
     setOptimizing(true);
     setOptimizeError(null);
     try {
-      const data = await api.runScenario(scenario);
-      setResult(data);
+      setResult(await api.runScenario(scenario));
+      // The scenario comparison doesn't depend on which scenario is selected, so it
+      // is fetched once and reused.
+      if (!comparison) loadComparison();
     } catch (e) {
       setOptimizeError(e.message);
     } finally {
@@ -91,6 +140,89 @@ export default function Dashboard() {
     }
   };
 
+  // ---------- Scope: all of Maharashtra, or the selected district ----------
+  const isDistrict = Boolean(selectedDistrict);
+  const scopeLabel = selectedDistrict || "Maharashtra";
+
+  const districtInfo = districts.find((d) => d.name === selectedDistrict);
+  const districtResult = result?.district_results.find((d) => d.district === selectedDistrict);
+  const districtPrediction = prediction?.district_demand.find((d) => d.district === selectedDistrict);
+  const districtRoutes = (result?.routes || []).filter((r) => r.district === selectedDistrict);
+  const stockByWarehouse = Object.fromEntries(warehouses.map((w) => [w.name, w.current_stock_tonnes]));
+  const totalCurrentStock = warehouses.reduce((s, w) => s + (w.current_stock_tonnes || 0), 0);
+
+  const baselineDelivered = result ? result.total_demand - result.baseline_unmet : 0;
+  const optimizedDelivered = result ? result.total_demand - result.optimized_unmet : 0;
+
+  const districtsAtRisk = result
+    ? result.district_results.filter((d) => districtStatus(d).label !== "Surplus").length
+    : null;
+
+  // ---------- 1. Scenario Dashboard KPIs ----------
+  let kpiDemand = null;
+  let kpiStock = null;
+  let kpiShortage = null;
+  let kpiEfficiency = null;
+  let kpiBaselineEfficiency = null;
+  if (isDistrict) {
+    kpiDemand = districtResult?.demand ?? districtPrediction?.demand ?? null;
+    if (districtResult) {
+      kpiStock = districtResult.optimized_allocation;
+      kpiShortage = districtResult.optimized_unmet;
+      kpiEfficiency = pct(districtResult.optimized_allocation, districtResult.demand);
+      kpiBaselineEfficiency = pct(districtResult.baseline_allocation, districtResult.demand);
+    }
+  } else {
+    kpiDemand = result?.total_demand ?? prediction?.total_demand ?? null;
+    kpiStock = result?.total_supply ?? prediction?.total_supply ?? (warehouses.length ? totalCurrentStock : null);
+    if (result) {
+      kpiShortage = result.optimized_unmet;
+      kpiEfficiency = pct(optimizedDelivered, result.total_demand);
+      kpiBaselineEfficiency = pct(baselineDelivered, result.total_demand);
+    } else if (kpiDemand != null && kpiStock != null) {
+      kpiShortage = Math.max(0, kpiDemand - kpiStock);
+    }
+  }
+  const shortagePct = kpiShortage != null && kpiDemand ? pct(kpiShortage, kpiDemand) : null;
+
+  // ---------- 3. Demand forecast ----------
+  const forecastValue = isDistrict ? districtPrediction?.demand : prediction?.total_demand;
+  const lastActualValue = isDistrict ? districtPrediction?.actual : prediction?.total_actual_demand;
+  const forecastChangePct =
+    forecastValue != null && lastActualValue ? pct(forecastValue - lastActualValue, lastActualValue) : null;
+  const historyForScope =
+    history && history.district === (selectedDistrict || null) ? history.series : null;
+  const sortedPredictedDistricts = prediction
+    ? prediction.district_demand.slice().sort((a, b) => b.demand - a.demand)
+    : [];
+  const forecastByDistrict = sortedPredictedDistricts.map((d) => ({
+    district: d.district,
+    actual: Math.round(d.actual),
+    forecast: Math.round(d.demand),
+  }));
+
+  // ---------- 7. Before vs After figures ----------
+  const beforeAfter = !result
+    ? null
+    : isDistrict
+      ? districtResult && {
+          baselineCost: districtResult.baseline_cost,
+          optimizedCost: districtResult.optimized_cost,
+          baselineDelivered: districtResult.baseline_allocation,
+          optimizedDelivered: districtResult.optimized_allocation,
+          baselineUnmet: districtResult.baseline_unmet,
+          optimizedUnmet: districtResult.optimized_unmet,
+        }
+      : {
+          baselineCost: result.baseline_cost,
+          optimizedCost: result.optimized_cost,
+          baselineDelivered,
+          optimizedDelivered,
+          baselineUnmet: result.baseline_unmet,
+          optimizedUnmet: result.optimized_unmet,
+        };
+
+  // ---------- Allocation chart / supply-demand table ----------
   const sortedDistricts = result
     ? result.district_results.slice().sort((a, b) => {
         if (a.district === selectedDistrict) return -1;
@@ -98,7 +230,6 @@ export default function Dashboard() {
         return b.demand - a.demand;
       })
     : [];
-
   const districtData = sortedDistricts.map((d) => ({
     district: d.district,
     demand: Math.round(d.demand),
@@ -106,93 +237,69 @@ export default function Dashboard() {
     optimized: Math.round(d.optimized_allocation),
   }));
 
-  const sortedPredictedDistricts = prediction
-    ? prediction.district_demand.slice().sort((a, b) => b.demand - a.demand)
-    : [];
-
-  const districtInfo = districts.find((d) => d.name === selectedDistrict);
-  const districtResult = result?.district_results.find((d) => d.district === selectedDistrict);
-  const districtPrediction = prediction?.district_demand.find((d) => d.district === selectedDistrict);
-
-  const warehouseCapacityByName = Object.fromEntries(warehouses.map((w) => [w.name, w.capacity_tonnes]));
-  const availableSupplyForDistrict = districtInfo
-    ? districtInfo.serving_warehouses.reduce((s, w) => s + (warehouseCapacityByName[w.warehouse] || 0), 0)
-    : null;
-
-  const districtRoutes = (result?.routes || []).filter((r) => r.district === selectedDistrict);
-  const nearestWarehouseKm = districtInfo?.serving_warehouses?.[0]?.distance_km ?? null;
-  const distanceByWarehouse = Object.fromEntries(
-    (districtInfo?.serving_warehouses || []).map((w) => [w.warehouse, w.distance_km])
-  );
-  const optimizedDistrictCost = districtRoutes.reduce((sum, r) => {
-    const km = distanceByWarehouse[r.warehouse];
-    return sum + (km != null ? r.quantity * km * COST_PER_TONNE_PER_KM : 0);
-  }, 0);
-  const baselineDistrictCostApprox =
-    nearestWarehouseKm != null && districtResult
-      ? districtResult.baseline_allocation * nearestWarehouseKm * COST_PER_TONNE_PER_KM
-      : null;
-  const baselineDistrictCostPerTonne =
-    baselineDistrictCostApprox != null && districtResult?.baseline_allocation > 0
-      ? baselineDistrictCostApprox / districtResult.baseline_allocation
-      : null;
-  const optimizedDistrictCostPerTonne =
-    districtResult?.optimized_allocation > 0 ? optimizedDistrictCost / districtResult.optimized_allocation : null;
-
-  const baselineDelivered = result ? result.total_demand - result.baseline_unmet : 0;
-  const optimizedDelivered = result ? result.total_demand - result.optimized_unmet : 0;
-  const baselineCostPerTonne = baselineDelivered > 0 ? result.baseline_cost / baselineDelivered : 0;
-  const optimizedCostPerTonne = optimizedDelivered > 0 ? result.optimized_cost / optimizedDelivered : 0;
-
   return (
     <div className="container" style={{ paddingTop: 32, paddingBottom: 56 }}>
       <div className="dashboard-header">
         <div>
           <h1 style={{ margin: "0 0 6px", fontSize: "1.7rem" }}>Scenario Dashboard</h1>
           <p style={{ color: "var(--text-muted)" }}>
-            Select Region &rarr; Predict Demand &rarr; Supply-Demand Analysis &rarr; Optimize Distribution &rarr; Optimized Routes Map &rarr; Impact Analysis &rarr; Generate Report
+            Select Region &rarr; Predict Demand &rarr; Optimize Distribution &rarr; Before vs After &rarr; Optimized
+            Routes Map &rarr; Impact Analysis &rarr; Generate Report
           </p>
         </div>
       </div>
 
-      <div style={{ fontSize: "0.78rem", fontWeight: 700, letterSpacing: "0.04em", color: "var(--text-muted)", marginBottom: 8, textTransform: "uppercase" }}>
-        Maharashtra Overview
+      {/* 1 + 2. Scenario dashboard KPIs — follow the selected district */}
+      <div className={`section-label${isDistrict ? " focused" : ""}`}>
+        {isDistrict ? `${selectedDistrict} — selected district` : "Maharashtra overview"}
+        {" · "}
+        {prettyScenario(scenario)}
       </div>
-      <div className="kpi-grid" style={{ marginBottom: 20 }}>
-        <KpiCard label="Total warehouses" value={warehouses.length || "—"} />
-        <KpiCard label="Total warehouse stock" value={warehouses.length ? fmtTonnes(totalStockCapacity) : "—"} />
-        <KpiCard label="Districts covered" value={districts.length || "—"} />
+      <div className="kpi-grid" style={{ marginBottom: 8 }}>
         <KpiCard
-          label="Districts at risk"
-          value={districtsAtRisk === null ? "Pending" : districtsAtRisk}
+          label="Total demand"
+          value={kpiDemand != null ? fmtTonnes(kpiDemand) : "Pending"}
+          hint={kpiDemand != null ? "Forecast for next month" : "Run Predict Demand"}
+        />
+        <KpiCard
+          label={isDistrict ? "Available stock (allocated)" : "Available stock"}
+          value={kpiStock != null ? fmtTonnes(kpiStock) : "Pending"}
+          hint={
+            isDistrict
+              ? kpiStock != null
+                ? "Grain allocated to this district by the optimized plan"
+                : "Allocated after Optimize Distribution"
+              : `In ${warehouses.length || 7} FCI warehouses`
+          }
+        />
+        <KpiCard
+          label="Shortage"
+          value={kpiShortage != null ? fmtTonnes(kpiShortage) : "Pending"}
+          hint={
+            shortagePct != null
+              ? `${fmtPct(shortagePct)} of demand ${result ? "unmet after optimized distribution" : "exceeds available stock"}`
+              : isDistrict
+                ? "Known after Optimize Distribution"
+                : "Run Predict Demand"
+          }
+          negative={kpiShortage != null && kpiShortage > 0.5}
+        />
+        <KpiCard
+          label="Distribution efficiency"
+          value={kpiEfficiency != null ? fmtPct(kpiEfficiency) : "Pending"}
+          hint={
+            kpiEfficiency != null
+              ? `Share of demand delivered · baseline ${fmtPct(kpiBaselineEfficiency)}`
+              : "Known after Optimize Distribution"
+          }
+          positive={kpiEfficiency != null && kpiEfficiency > kpiBaselineEfficiency + 0.05}
+          negative={kpiEfficiency != null && kpiEfficiency < kpiBaselineEfficiency - 0.05}
         />
       </div>
-
-      {selectedDistrict && (
-        <>
-          <div style={{ fontSize: "0.78rem", fontWeight: 700, letterSpacing: "0.04em", color: "var(--primary-dark)", marginBottom: 8, textTransform: "uppercase" }}>
-            {selectedDistrict} &mdash; Selected District
-          </div>
-          <div className="kpi-grid" style={{ marginBottom: 20 }}>
-            <KpiCard
-              label="Predicted demand"
-              value={districtResult ? fmtTonnes(districtResult.demand) : districtPrediction ? fmtTonnes(districtPrediction.demand) : "Pending"}
-            />
-            <KpiCard
-              label="Available supply (nearby warehouses)"
-              value={availableSupplyForDistrict != null ? fmtTonnes(availableSupplyForDistrict) : "—"}
-            />
-            <KpiCard
-              label="Optimized allocation"
-              value={districtResult ? fmtTonnes(districtResult.optimized_allocation) : "Pending"}
-            />
-            <KpiCard
-              label="Unmet demand"
-              value={districtResult ? fmtTonnes(districtResult.optimized_unmet) : "Pending"}
-            />
-          </div>
-        </>
-      )}
+      <p className="section-note">
+        {districts.length || 35} districts · {warehouses.length || 7} FCI warehouses
+        {districtsAtRisk != null && ` · ${districtsAtRisk} districts with a shortage after optimization`}
+      </p>
 
       <div className="card region-bar" style={{ marginBottom: 20 }}>
         <div className="field" style={{ minWidth: 220 }}>
@@ -212,92 +319,64 @@ export default function Dashboard() {
           >
             {scenarios.length === 0 && <option>Loading scenarios...</option>}
             {scenarios.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{prettyScenario(s)}</option>
             ))}
           </select>
-          <button
-            className="btn btn-primary"
-            disabled={predicting || scenarios.length === 0}
-            onClick={predictDemand}
-          >
+          <button className="btn btn-primary" disabled={predicting || scenarios.length === 0} onClick={predictDemand}>
             {predicting ? "Predicting..." : "Predict Demand"}
           </button>
         </div>
       </div>
 
-      {selectedDistrict && districtInfo && (
+      {/* 4. District profile */}
+      {isDistrict && districtInfo && (
         <div className="card district-profile" style={{ marginBottom: 24 }}>
           <h3 style={{ margin: "0 0 12px" }}>{selectedDistrict} district profile</h3>
           <div className="district-profile-grid">
             <div className="profile-item">
-              <span className="profile-label">Population</span>
+              <span className="profile-label">Population (Census 2011)</span>
               <span className="profile-value">{districtInfo.population.toLocaleString()}</span>
             </div>
             <div className="profile-item">
-              <span className="profile-label">Nearby warehouses</span>
+              <span className="profile-label">Food grain demand (forecast)</span>
+              <span className="profile-value">{kpiDemand != null ? fmtTonnes(kpiDemand) : "Run Predict Demand"}</span>
+              {kpiDemand != null && (
+                <span className="kpi-hint">
+                  ≈ {((kpiDemand * 1000) / districtInfo.population).toFixed(1)} kg per person per month
+                </span>
+              )}
+            </div>
+            <div className="profile-item">
+              <span className="profile-label">Available stock (allocated)</span>
+              <span className="profile-value">{kpiStock != null ? fmtTonnes(kpiStock) : "After Optimize Distribution"}</span>
+            </div>
+            <div className="profile-item">
+              <span className="profile-label">Shortage</span>
               <span className="profile-value">
+                {kpiShortage != null ? fmtTonnes(kpiShortage) : "After Optimize Distribution"}
+              </span>
+              {shortagePct != null && <span className="kpi-hint">{fmtPct(shortagePct)} of demand</span>}
+            </div>
+            <div className="profile-item">
+              <span className="profile-label">Nearby FCI warehouses</span>
+              <span className="profile-value" style={{ fontWeight: 500 }}>
                 {districtInfo.serving_warehouses.length
-                  ? districtInfo.serving_warehouses
-                      .map((w) => `${w.warehouse.replace("WH_", "")} (${w.distance_km} km)`)
-                      .join(", ")
+                  ? districtInfo.serving_warehouses.map((w) => (
+                      <span key={w.warehouse} style={{ display: "block" }}>
+                        {w.warehouse.replace("WH_", "")} · {w.distance_km} km
+                        {stockByWarehouse[w.warehouse] != null &&
+                          ` · ${fmtTonnes(stockByWarehouse[w.warehouse])} in stock`}
+                      </span>
+                    ))
                   : "none configured"}
               </span>
             </div>
-            <div className="profile-item">
-              <span className="profile-label">Available supply (nearby warehouses)</span>
-              <span className="profile-value">
-                {availableSupplyForDistrict != null ? fmtTonnes(availableSupplyForDistrict) : "n/a"}
-              </span>
-            </div>
-            {districtResult ? (
-              <>
-                <div className="profile-item">
-                  <span className="profile-label">Predicted demand</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.demand)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Optimized allocation</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.optimized_allocation)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Unmet demand</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.optimized_unmet)}</span>
-                </div>
-              </>
-            ) : districtPrediction ? (
-              <div className="profile-item">
-                <span className="profile-label">Predicted demand</span>
-                <span className="profile-value">{fmtTonnes(districtPrediction.demand)}</span>
-              </div>
-            ) : (
-              <div className="profile-item">
-                <span className="profile-label">Demand / allocation</span>
-                <span className="profile-value" style={{ color: "var(--text-muted)" }}>
-                  Run Predict Demand to see this district's forecast
-                </span>
-              </div>
-            )}
           </div>
         </div>
       )}
 
-      {scenariosError && (
-        <div className="error-banner">
-          Couldn't load scenarios: {scenariosError}{" "}
-          <button className="btn btn-ghost" style={{ padding: "4px 14px", marginLeft: 8 }} onClick={loadScenarios}>
-            Retry
-          </button>
-        </div>
-      )}
-
-      {predictError && (
-        <div className="error-banner">
-          {predictError}{" "}
-          <button className="btn btn-ghost" style={{ padding: "4px 14px", marginLeft: 8 }} onClick={predictDemand}>
-            Retry
-          </button>
-        </div>
-      )}
+      {scenariosError && <RetryBanner message={`Couldn't load scenarios: ${scenariosError}`} onRetry={loadScenarios} />}
+      {predictError && <RetryBanner message={predictError} onRetry={predictDemand} />}
 
       {predicting && (
         <div className="state">
@@ -308,21 +387,27 @@ export default function Dashboard() {
 
       {!predicting && !prediction && !predictError && (
         <div className="card state">
-          Pick a scenario above and click <strong>1. Predict Demand</strong> to forecast district-wise need.
+          Pick a scenario above and click <strong>Predict Demand</strong> to forecast district-wise need.
         </div>
       )}
 
+      {/* 3. Demand forecast vs actual history */}
       {prediction && (
         <div className="card chart-card" style={{ marginBottom: 24 }}>
           <div className="predict-header">
             <div>
               <h3 style={{ margin: "0 0 4px" }}>
-                {selectedDistrict ? `${selectedDistrict} Demand Forecast` : "Maharashtra Demand Forecast"}
+                {scopeLabel} Demand Forecast — {prettyScenario(prediction.scenario)}
               </h3>
               <p style={{ color: "var(--text-muted)", fontSize: "0.88rem", margin: 0 }}>
-                {selectedDistrict && districtPrediction
-                  ? `Predicted demand for ${selectedDistrict}: ${fmtTonnes(districtPrediction.demand)}`
-                  : `${fmtTonnes(prediction.total_demand)} needed across 35 districts · ${fmtTonnes(prediction.total_supply)} available in warehouses`}
+                {forecastValue != null && <>Next month: <strong>{fmtTonnes(forecastValue)}</strong></>}
+                {lastActualValue != null && (
+                  <>
+                    {" · "}last recorded month ({fmtMonth(prediction.actual_month)}): {fmtTonnes(lastActualValue)}
+                  </>
+                )}
+                {forecastChangePct != null && ` (${forecastChangePct >= 0 ? "+" : ""}${forecastChangePct.toFixed(1)}%)`}
+                {!isDistrict && <> · {fmtTonnes(prediction.total_supply)} in warehouses</>}
               </p>
             </div>
             {!result && (
@@ -333,45 +418,43 @@ export default function Dashboard() {
           </div>
 
           {optimizeError && (
-            <div className="error-banner" style={{ marginTop: 16 }}>
-              {optimizeError}{" "}
-              <button className="btn btn-ghost" style={{ padding: "4px 14px", marginLeft: 8 }} onClick={optimizeDistribution}>
-                Retry
-              </button>
+            <div style={{ marginTop: 16 }}>
+              <RetryBanner message={optimizeError} onRetry={optimizeDistribution} />
             </div>
           )}
 
-          {!result && selectedDistrict && districtPrediction ? (
-            <div style={{ marginTop: 16 }}>
-              <DistrictChart
-                data={[{ district: selectedDistrict, demand: Math.round(districtPrediction.demand) }]}
-                seriesKeys={["demand"]}
-              />
-              <button
-                className="btn btn-ghost"
-                style={{ marginTop: 12 }}
-                onClick={() => setShowMaharashtraCharts((v) => !v)}
-              >
-                {showMaharashtraCharts ? "Hide" : "Show"} Maharashtra-wide demand forecast
+          <div style={{ marginTop: 16 }}>
+            {historyForScope ? (
+              <DemandTrendChart history={historyForScope} forecast={forecastValue ?? null} />
+            ) : historyError ? (
+              <p className="card-note">Couldn't load demand history: {historyError}</p>
+            ) : (
+              <div className="state" style={{ padding: 24 }}>
+                <div className="spinner" />
+              </div>
+            )}
+            <p className="card-note" style={{ marginTop: 4 }}>
+              Actual monthly PDS demand over the last 2 years, with the model&apos;s forecast for next month under
+              the selected scenario. History is synthetic placeholder data until real PDS records are loaded.
+            </p>
+          </div>
+
+          {isDistrict ? (
+            <>
+              <button className="btn btn-ghost" style={{ marginTop: 8 }} onClick={() => setShowMaharashtraCharts((v) => !v)}>
+                {showMaharashtraCharts ? "Hide" : "Show"} forecast for every district
               </button>
               {showMaharashtraCharts && (
                 <div style={{ marginTop: 16 }}>
-                  <DistrictChart
-                    data={sortedPredictedDistricts.map((d) => ({ district: d.district, demand: Math.round(d.demand) }))}
-                    seriesKeys={["demand"]}
-                  />
+                  <DistrictChart data={forecastByDistrict} seriesKeys={["actual", "forecast"]} />
                 </div>
               )}
-            </div>
+            </>
           ) : (
-            !result && (
-              <div style={{ marginTop: 16 }}>
-                <DistrictChart
-                  data={sortedPredictedDistricts.map((d) => ({ district: d.district, demand: Math.round(d.demand) }))}
-                  seriesKeys={["demand"]}
-                />
-              </div>
-            )
+            <div style={{ marginTop: 16 }}>
+              <h3>Forecast vs last recorded month, by district</h3>
+              <DistrictChart data={forecastByDistrict} seriesKeys={["actual", "forecast"]} />
+            </div>
           )}
         </div>
       )}
@@ -385,144 +468,74 @@ export default function Dashboard() {
 
       {result && (
         <>
-          <h2 style={{ fontSize: "1.15rem", margin: "0 0 12px" }}>Impact Analysis: Before vs. After Grainify</h2>
-          <div className="kpi-grid">
-            <KpiCard label="Total predicted demand" value={fmtTonnes(result.total_demand)} />
-            <KpiCard label="Total warehouse supply" value={fmtTonnes(result.total_supply)} />
-            <KpiCard
-              label="Cost efficiency vs. baseline (per tonne)"
-              value={`${result.cost_savings_pct.toFixed(1)}%`}
-              positive={result.cost_savings_pct > 0}
-              negative={result.cost_savings_pct < 0}
-            />
-            <KpiCard
-              label="Unmet demand reduction"
-              value={`${result.unmet_reduction_pct.toFixed(1)}%`}
-              positive={result.unmet_reduction_pct > 0}
-              negative={result.unmet_reduction_pct < 0}
-            />
-          </div>
-
-          {result.cost_savings_pct < 0 && (
-            <div className="error-banner" style={{ marginBottom: 20, background: "#fff7ec", borderColor: "#fde3b8", color: "var(--primary-dark)" }}>
-              Even on a fair cost-per-tonne basis, this run's optimized routing costs more than the baseline's.
-              That can happen when supply ({fmtTonnes(result.total_supply)}) is severely short of demand
-              ({fmtTonnes(result.total_demand)}) and every district's equity floor forces routing through
-              unusually expensive, distant warehouses. Re-check the scenario/data if this seems extreme.
+          {/* 7. Before vs After */}
+          <h2 className="section-title">Before vs After Grainify — {scopeLabel}</h2>
+          <p className="section-note">
+            Before = today&apos;s proportional PDS split, each share sent from the nearest warehouse with stock.
+            After = Grainify&apos;s optimized Min-Cost Max-Flow plan.
+          </p>
+          {beforeAfter && <BeforeAfter {...beforeAfter} />}
+          {!isDistrict && result.cost_savings_pct < 0 && (
+            <div className="error-banner" style={{ background: "#fff7ec", borderColor: "#fde3b8", color: "var(--primary-dark)" }}>
+              Even on a fair cost-per-tonne basis, this run&apos;s optimized routing costs more than the baseline&apos;s.
+              That can happen when supply is far short of demand and every district&apos;s equity floor forces routing
+              through distant warehouses.
             </div>
           )}
 
-          <div className="chart-grid">
-            <div className="card chart-card">
-              <h3>Transport cost per tonne delivered</h3>
-              <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", marginTop: -8, marginBottom: 12 }}>
-                The fair efficiency comparison &mdash; baseline and optimized deliver different total tonnage, so
-                raw total cost alone isn't comparable.
-              </p>
-              <ComparisonBarChart
-                baselineValue={baselineCostPerTonne}
-                optimizedValue={optimizedCostPerTonne}
-                valueFormatter={fmtRupeesPerTonne}
-              />
-              <p style={{ color: "var(--text-muted)", fontSize: "0.78rem", marginTop: 12, marginBottom: 0 }}>
-                Totals: baseline {fmtRupees(result.baseline_cost)} for {fmtTonnes(baselineDelivered)} delivered
-                &middot; optimized {fmtRupees(result.optimized_cost)} for {fmtTonnes(optimizedDelivered)} delivered.
-              </p>
-            </div>
-            <div className="card chart-card">
-              <h3>Total unmet demand</h3>
-              <ComparisonBarChart
-                baselineValue={result.baseline_unmet}
-                optimizedValue={result.optimized_unmet}
-                valueFormatter={fmtTonnes}
-              />
-            </div>
-          </div>
-
-          {selectedDistrict && districtResult && (
-            <div className="card chart-card" style={{ marginBottom: 24 }}>
-              <h3>{selectedDistrict} District Impact</h3>
-              <p style={{ color: "var(--text-muted)", fontSize: "0.8rem", marginTop: -8, marginBottom: 12 }}>
-                Cost totals reflect different delivered quantities (see Allocation before/after), so compare the
-                per-tonne figures shown below each for a fair efficiency read.
-              </p>
-              <div className="district-profile-grid">
-                <div className="profile-item">
-                  <span className="profile-label">Demand</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.demand)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Allocation before</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.baseline_allocation)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Allocation after</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.optimized_allocation)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Unmet before</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.baseline_unmet)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Unmet after</span>
-                  <span className="profile-value">{fmtTonnes(districtResult.optimized_unmet)}</span>
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Cost before (est., nearest warehouse)</span>
-                  <span className="profile-value">
-                    {baselineDistrictCostApprox != null ? `≈ ${fmtRupees(baselineDistrictCostApprox)}` : "—"}
-                  </span>
-                  {baselineDistrictCostPerTonne != null && (
-                    <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                      {fmtRupeesPerTonne(baselineDistrictCostPerTonne)}
-                    </span>
-                  )}
-                </div>
-                <div className="profile-item">
-                  <span className="profile-label">Cost after (optimized routes)</span>
-                  <span className="profile-value">{fmtRupees(optimizedDistrictCost)}</span>
-                  {optimizedDistrictCostPerTonne != null && (
-                    <span style={{ fontSize: "0.78rem", color: "var(--text-muted)" }}>
-                      {fmtRupeesPerTonne(optimizedDistrictCostPerTonne)}
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
-
+          {/* 6. Optimized route map */}
           <div className="card chart-card" style={{ marginBottom: 24 }}>
-            <h3>Optimized Routes Map</h3>
-            <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: -8, marginBottom: 12 }}>
-              Districts shaded by unmet demand severity (darker = more shortage). Lines show the
-              optimized warehouse &rarr; district routing plan.
+            <h3>Optimized Routes Map — {scopeLabel}</h3>
+            <p className="card-note">
+              FCI warehouses, the districts they deliver to, and the optimized route between them. Click any
+              warehouse, district or route for details.
             </p>
-            <AllocationMap result={result} districts={districts} focusDistrict={selectedDistrict || null} />
+            <AllocationMap
+              result={result}
+              districts={districts}
+              warehouses={warehouses}
+              focusDistrict={selectedDistrict || null}
+            />
             <div className="map-legend">
-              <span>Unmet demand:</span>
+              <span className="legend-wh">W</span> FCI warehouse
+              <span className="legend-dest" style={{ marginLeft: 12 }} /> Destination district
+              <span className="legend-line" style={{ marginLeft: 12 }} /> Optimized route (thicker = more tonnes)
+              <span style={{ marginLeft: 12 }}>Shortage:</span>
               <span className="map-legend-swatch" style={{ background: "#cde2fb" }} /> Low
               <span className="map-legend-swatch" style={{ background: "#3987e5" }} /> Medium
               <span className="map-legend-swatch" style={{ background: "#0d366b" }} /> High
             </div>
+            <h3 style={{ marginTop: 24 }}>
+              {isDistrict ? `Shipments to ${selectedDistrict}` : "All shipments in the optimized plan"}
+            </h3>
+            <RoutesTable routes={isDistrict ? districtRoutes : result.routes} />
+          </div>
+
+          {/* 5. Impact analysis across El Niño conditions */}
+          <h2 className="section-title">Impact Analysis: Normal vs Mild vs Severe El Niño — {scopeLabel}</h2>
+          <p className="section-note">
+            The same warehouse stock under each rainfall condition, distributed with Grainify&apos;s optimized plan.
+          </p>
+          <div className="card chart-card" style={{ marginBottom: 24 }}>
+            {comparing && (
+              <div className="state" style={{ padding: 32 }}>
+                <div className="spinner" />
+                Running all three scenarios...
+              </div>
+            )}
+            {comparisonError && <RetryBanner message={comparisonError} onRetry={loadComparison} />}
+            {comparison && !comparing && (
+              <ScenarioImpact comparison={comparison} district={selectedDistrict || null} currentScenario={result.scenario} />
+            )}
           </div>
 
           <div className="card chart-card" style={{ marginBottom: 24 }}>
-            <h3>
-              {selectedDistrict
-                ? `${selectedDistrict} Allocation — Before vs After Grainify`
-                : "District-level allocation"}
-            </h3>
-            {selectedDistrict && districtResult ? (
+            <h3>{isDistrict ? `${selectedDistrict} allocation — before vs after` : "Allocation by district — before vs after"}</h3>
+            {isDistrict && districtResult ? (
               <>
-                <DistrictChart
-                  data={districtData.filter((d) => d.district === selectedDistrict)}
-                />
-                <button
-                  className="btn btn-ghost"
-                  style={{ marginTop: 12 }}
-                  onClick={() => setShowMaharashtraCharts((v) => !v)}
-                >
-                  {showMaharashtraCharts ? "Hide" : "Show"} Maharashtra-wide allocation chart
+                <DistrictChart data={districtData.filter((d) => d.district === selectedDistrict)} height={320} />
+                <button className="btn btn-ghost" style={{ marginTop: 12 }} onClick={() => setShowMaharashtraCharts((v) => !v)}>
+                  {showMaharashtraCharts ? "Hide" : "Show"} every district
                 </button>
                 {showMaharashtraCharts && (
                   <div style={{ marginTop: 16 }}>
@@ -537,9 +550,9 @@ export default function Dashboard() {
 
           <div className="card chart-card" style={{ marginBottom: 24 }}>
             <h3>Supply-Demand Analysis</h3>
-            <p style={{ color: "var(--text-muted)", fontSize: "0.85rem", marginTop: -8, marginBottom: 12 }}>
-              🟢 Surplus/met &middot; 🟡 Moderate shortage &middot; 🔴 Critical deficit &mdash; status is based on
-              unmet demand after optimized distribution.
+            <p className="card-note">
+              🟢 Surplus/met &middot; 🟡 Moderate shortage &middot; 🔴 Critical deficit &mdash; based on unmet demand
+              after optimized distribution.
             </p>
             <div className="table-wrapper">
               <table>

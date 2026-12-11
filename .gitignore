@@ -8,3 +8,4 @@ models/*.cbm
 catboost_info/
 .ipynb_checkpoints/
 backend/grainify.db
+.claude/settings.local.json

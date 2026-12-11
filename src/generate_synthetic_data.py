@@ -82,7 +82,7 @@ REAL_CENSUS_PATH = os.path.join(
 
 def generate_census_data():
     """
-    District population. Real Census of India 2011 figures for our 17 districts
+    District population. Real Census of India 2011 figures for all 35 Maharashtra districts
     (data/external/census_2011_district_population.csv) — everything else in this
     module is synthetic, but population doesn't need to be.
     """

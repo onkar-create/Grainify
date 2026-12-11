@@ -11,6 +11,16 @@ SOURCE = "SOURCE"
 SINK = "SINK"
 
 
+def route_cost_per_tonne(km: float) -> int:
+    """
+    Transport cost (INR) to move one tonne `km` kilometres. Rounded to a whole rupee
+    because NetworkX's min-cost flow needs integer edge weights; every per-route and
+    per-district cost reported for the optimized plan uses this same figure, so they
+    add up exactly to the plan's total cost.
+    """
+    return int(round(km * COST_PER_TONNE_PER_KM))
+
+
 def build_flow_graph(supply: dict, demand: dict) -> nx.DiGraph:
     """
     supply: {warehouse_name: stock_tonnes}
@@ -27,8 +37,7 @@ def build_flow_graph(supply: dict, demand: dict) -> nx.DiGraph:
         for district, km in districts.items():
             if district not in demand:
                 continue
-            cost_per_tonne = int(round(km * COST_PER_TONNE_PER_KM))
-            G.add_edge(wh, district, capacity=10**7, weight=cost_per_tonne)
+            G.add_edge(wh, district, capacity=10**7, weight=route_cost_per_tonne(km))
 
     for district, dem in demand.items():
         G.add_edge(district, SINK, capacity=max(0, int(round(dem))), weight=0)
@@ -105,12 +114,19 @@ def optimized_allocation(supply: dict, demand: dict, min_service_level: float = 
     for key, amt in stage2["routes"].items():
         routes[key] = routes.get(key, 0.0) + amt
 
+    # Transport cost per district, from the same per-tonne rates the solver used, so
+    # the district figures sum exactly to total_cost.
+    district_cost = {d: 0.0 for d in demand}
+    for (wh, district), qty in routes.items():
+        district_cost[district] += qty * route_cost_per_tonne(WAREHOUSE_DISTRICT_DISTANCE_KM[wh][district])
+
     return {
         "allocation": allocation,
         "cost": total_cost,
         "unmet": unmet,
         "total_unmet": sum(unmet.values()),
         "total_cost": total_cost,
+        "district_cost": district_cost,
         # {(warehouse, district): tonnes} — the actual routing plan, for the map view
         "routes": [
             {"warehouse": wh, "district": district, "quantity": qty}
@@ -132,6 +148,7 @@ def baseline_proportional_allocation(supply: dict, demand: dict) -> dict:
 
     remaining_supply = dict(supply)
     fulfilled = {d: 0.0 for d in demand}
+    district_cost = {d: 0.0 for d in demand}
     total_cost = 0.0
 
     for district, target in target_allocation.items():
@@ -152,6 +169,7 @@ def baseline_proportional_allocation(supply: dict, demand: dict) -> dict:
             if take > 0:
                 remaining_supply[wh] -= take
                 fulfilled[district] += take
+                district_cost[district] += take * km * COST_PER_TONNE_PER_KM
                 total_cost += take * km * COST_PER_TONNE_PER_KM
                 need -= take
 
@@ -162,4 +180,5 @@ def baseline_proportional_allocation(supply: dict, demand: dict) -> dict:
         "unmet": unmet,
         "total_unmet": sum(unmet.values()),
         "total_cost": total_cost,
+        "district_cost": district_cost,
     }

@@ -102,7 +102,9 @@ def test_districts(client, token):
 def test_warehouses(client, token):
     resp = client.get("/api/warehouses", headers=auth_headers(token))
     assert resp.status_code == 200
-    assert len(resp.json()) == 7
+    data = resp.json()
+    assert len(data) == 7
+    assert all(w["current_stock_tonnes"] > 0 for w in data)
 
 
 def test_scenarios(client, token):
@@ -130,6 +132,10 @@ def test_predict_demand(client, token):
     assert data["scenario"] == "Mild El Nino"
     assert data["total_demand"] > 0
     assert len(data["district_demand"]) == 35
+    # each forecast comes with the latest actual month for comparison
+    assert data["actual_month"]
+    assert data["total_actual_demand"] > 0
+    assert all(d["actual"] > 0 for d in data["district_demand"])
     # prediction-only: no allocation/optimization fields, no DB row written
     assert "allocation" not in data
     history = client.get("/api/history", headers=auth_headers(token)).json()
@@ -153,6 +159,108 @@ def test_run_scenario_success(client, token):
     for r in data["routes"]:
         assert r["quantity"] > 0
         assert r["warehouse"] and r["district"]
+
+
+def test_district_and_route_costs_add_up(client, token):
+    """Per-district and per-route transport costs must sum to the run's totals, so the
+    dashboard's district-level Before vs After matches the statewide figures."""
+    run = client.post(
+        "/api/run-scenario", json={"scenario": "Severe El Nino"}, headers=auth_headers(token)
+    ).json()
+    districts = run["district_results"]
+    assert sum(d["optimized_cost"] for d in districts) == pytest.approx(run["optimized_cost"], rel=1e-6)
+    assert sum(d["baseline_cost"] for d in districts) == pytest.approx(run["baseline_cost"], rel=1e-6)
+    assert all(r["distance_km"] is not None for r in run["routes"])
+    assert sum(r["cost"] for r in run["routes"]) == pytest.approx(run["optimized_cost"], rel=1e-6)
+
+
+def test_demand_history(client, token):
+    headers = auth_headers(token)
+    state = client.get("/api/demand-history?months=12", headers=headers)
+    assert state.status_code == 200
+    state = state.json()
+    assert state["district"] is None
+    assert len(state["series"]) == 12
+    dates = [p["date"] for p in state["series"]]
+    assert dates == sorted(dates)
+
+    latur = client.get("/api/demand-history?district=Latur&months=12", headers=headers).json()
+    assert latur["district"] == "Latur"
+    assert len(latur["series"]) == 12
+    # one district is a part of the statewide total for the same month
+    assert all(l["demand"] < s["demand"] for l, s in zip(latur["series"], state["series"]))
+
+
+def test_demand_history_unknown_district(client, token):
+    resp = client.get("/api/demand-history?district=Jodhpur", headers=auth_headers(token))
+    assert resp.status_code == 404
+
+
+def test_demand_history_requires_auth(client):
+    assert client.get("/api/demand-history").status_code == 401
+
+
+def test_scenario_comparison(client, token):
+    from src.config import DISTRICTS
+
+    headers = auth_headers(token)
+    resp = client.get("/api/scenario-comparison", headers=headers)
+    assert resp.status_code == 200
+    data = resp.json()
+    assert [s["scenario"] for s in data] == ["Normal", "Mild El Nino", "Severe El Nino"]
+    # same warehouse stock in every scenario; drier scenarios need more grain
+    assert len({round(s["total_supply"]) for s in data}) == 1
+    demands = [s["total_demand"] for s in data]
+    assert demands == sorted(demands)
+    for s in data:
+        assert {d["district"] for d in s["districts"]} == set(DISTRICTS)
+    # comparison is analysis only — it doesn't add runs to history
+    assert client.get("/api/history", headers=headers).json() == []
+
+
+def test_scenario_comparison_requires_auth(client):
+    assert client.get("/api/scenario-comparison").status_code == 401
+
+
+def test_add_missing_columns_upgrades_old_database(tmp_path):
+    """An existing grainify.db created before the cost columns existed gets them added
+    on startup, keeping its rows."""
+    from sqlalchemy import create_engine, inspect, text
+    from backend.database import add_missing_columns
+
+    engine = create_engine(f"sqlite:///{tmp_path / 'old.db'}")
+    with engine.begin() as conn:
+        conn.execute(text(
+            "CREATE TABLE district_results (id INTEGER PRIMARY KEY, run_id INTEGER, district VARCHAR, "
+            "demand FLOAT, baseline_allocation FLOAT, baseline_unmet FLOAT, "
+            "optimized_allocation FLOAT, optimized_unmet FLOAT)"
+        ))
+        conn.execute(text("INSERT INTO district_results (id, district, demand) VALUES (1, 'Latur', 100)"))
+
+    add_missing_columns(engine)
+
+    columns = {c["name"] for c in inspect(engine).get_columns("district_results")}
+    assert {"baseline_cost", "optimized_cost"} <= columns
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT district FROM district_results")).scalar() == "Latur"
+
+
+def test_results_cover_only_maharashtra(client, token):
+    """Every district and warehouse in a run must come from src/config.py (Maharashtra
+    only) — even if data/raw still holds rows for other states from older data."""
+    from src.config import DISTRICTS, WAREHOUSES
+
+    predicted = client.post(
+        "/api/predict-demand", json={"scenario": "Severe El Nino"}, headers=auth_headers(token)
+    ).json()
+    assert {d["district"] for d in predicted["district_demand"]} == set(DISTRICTS)
+
+    run = client.post(
+        "/api/run-scenario", json={"scenario": "Severe El Nino"}, headers=auth_headers(token)
+    ).json()
+    assert {d["district"] for d in run["district_results"]} == set(DISTRICTS)
+    assert {r["warehouse"] for r in run["routes"]} <= set(WAREHOUSES)
+    assert {r["district"] for r in run["routes"]} <= set(DISTRICTS)
 
 
 def test_run_scenario_invalid(client, token):

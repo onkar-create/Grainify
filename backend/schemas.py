@@ -1,6 +1,6 @@
 """Pydantic request/response schemas for the API."""
 from datetime import datetime
-from typing import List
+from typing import List, Optional
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
@@ -51,6 +51,8 @@ class DistrictResultOut(BaseModel):
     baseline_unmet: float
     optimized_allocation: float
     optimized_unmet: float
+    baseline_cost: Optional[float] = None
+    optimized_cost: Optional[float] = None
 
 
 class AllocationRouteOut(BaseModel):
@@ -59,6 +61,8 @@ class AllocationRouteOut(BaseModel):
     warehouse: str
     district: str
     quantity: float
+    distance_km: Optional[float] = None
+    cost: Optional[float] = None
 
 
 class ScenarioRunOut(BaseModel):
@@ -96,10 +100,46 @@ class RunScenarioRequest(BaseModel):
 class DistrictDemandOut(BaseModel):
     district: str
     demand: float
+    actual: float  # most recent recorded month's demand
 
 
 class PredictDemandOut(BaseModel):
     scenario: str
     total_demand: float
+    total_actual_demand: float
+    actual_month: str
     total_supply: float
     district_demand: List[DistrictDemandOut]
+
+
+class DemandPoint(BaseModel):
+    date: str
+    demand: float
+
+
+class DemandHistoryOut(BaseModel):
+    district: Optional[str]  # None = all of Maharashtra
+    series: List[DemandPoint]
+
+
+class ScenarioDistrictOut(BaseModel):
+    district: str
+    demand: float
+    baseline_unmet: float
+    optimized_unmet: float
+    baseline_cost: float
+    optimized_cost: float
+
+
+class ScenarioComparisonOut(BaseModel):
+    scenario: str
+    rainfall_anomaly_pct: float
+    total_demand: float
+    total_supply: float
+    baseline_unmet: float
+    optimized_unmet: float
+    baseline_cost: float
+    optimized_cost: float
+    cost_savings_pct: float
+    unmet_reduction_pct: float
+    districts: List[ScenarioDistrictOut]

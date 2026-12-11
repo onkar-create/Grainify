@@ -1,22 +1,23 @@
 """Grainify FastAPI backend: exposes districts/warehouses/scenarios and runs the optimizer."""
 import os
 import sys
-from typing import List
+from typing import List, Optional
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
-from fastapi import FastAPI, Depends, HTTPException
+from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy import desc
 from sqlalchemy.orm import Session
 
 from backend import auth
-from backend.database import Base, engine, get_db
+from backend.database import Base, engine, get_db, add_missing_columns
 from backend import models, schemas, services
 from src.config import DISTRICTS, WAREHOUSES, WAREHOUSE_DISTRICT_DISTANCE_KM
 
 Base.metadata.create_all(bind=engine)
+add_missing_columns(engine)
 
 app = FastAPI(title="Grainify API")
 
@@ -94,7 +95,30 @@ def get_districts(_: models.User = Depends(get_current_user)):
 
 @app.get("/api/warehouses")
 def get_warehouses(_: models.User = Depends(get_current_user)):
-    return [{"name": name, **meta} for name, meta in WAREHOUSES.items()]
+    stock = services.warehouse_stock()
+    return [
+        {"name": name, **meta, "current_stock_tonnes": stock.get(name, 0.0)}
+        for name, meta in WAREHOUSES.items()
+    ]
+
+
+@app.get("/api/demand-history", response_model=schemas.DemandHistoryOut)
+def get_demand_history(
+    district: Optional[str] = None,
+    months: int = Query(24, ge=1, le=120),
+    _: models.User = Depends(get_current_user),
+):
+    """Actual monthly demand for one district, or all of Maharashtra if none is given."""
+    try:
+        return services.demand_history(district, months)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+
+
+@app.get("/api/scenario-comparison", response_model=List[schemas.ScenarioComparisonOut])
+def get_scenario_comparison(_: models.User = Depends(get_current_user)):
+    """Normal vs Mild vs Severe El Nino on the same stock. Not saved to history."""
+    return services.compare_scenarios()
 
 
 @app.get("/api/scenarios")

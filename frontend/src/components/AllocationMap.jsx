@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, GeoJSON, Marker, Polyline, Tooltip, Popup, useMap } from "react-leaflet";
+import { MapContainer, TileLayer, GeoJSON, Marker, Polyline, CircleMarker, Tooltip, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import { WAREHOUSE_COORDS, modelDistrictsFor, geoJsonDistrictFor } from "../mapData";
 
@@ -19,8 +19,8 @@ function unmetColor(unmetPct) {
   return UNMET_RAMP[Math.max(0, step)];
 }
 
-// Mirrors src/config.py COST_PER_TONNE_PER_KM — used to estimate a route's
-// transport cost client-side from quantity + distance, without a new API.
+// Mirrors src/config.py COST_PER_TONNE_PER_KM — only a fallback for older saved runs
+// whose routes came without the cost the API now returns.
 const COST_PER_TONNE_PER_KM = 2.5;
 
 function warehouseIcon(active = false) {
@@ -40,10 +40,22 @@ function FlyToDistrict({ target }) {
   return null;
 }
 
-export default function AllocationMap({ result, districts = [], focusDistrict = null }) {
+export default function AllocationMap({ result, districts = [], warehouses = [], focusDistrict = null }) {
   const [geoData, setGeoData] = useState(null);
-  const [districtCenters, setDistrictCenters] = useState({});
   const geoJsonRef = useRef(null);
+
+  // Centre of each district polygon, derived straight from the GeoJSON. (Collecting
+  // these from onEachFeature meant a setState while react-leaflet was still rendering
+  // the GeoJSON layer, which React warns about.)
+  const districtCenters = useMemo(() => {
+    if (!geoData) return {};
+    const centers = {};
+    for (const feature of geoData.features) {
+      const center = L.geoJSON(feature).getBounds().getCenter();
+      centers[feature.properties.district] = [center.lat, center.lng];
+    }
+    return centers;
+  }, [geoData]);
 
   useEffect(() => {
     fetch("/geo/maharashtra_districts.geojson")
@@ -112,6 +124,33 @@ export default function AllocationMap({ result, districts = [], focusDistrict = 
     return new Set(result.routes.filter((r) => r.district === focusDistrict).map((r) => r.warehouse));
   }, [focusDistrict, result]);
 
+  const stockByWarehouse = useMemo(
+    () => Object.fromEntries(warehouses.map((w) => [w.name, w.current_stock_tonnes])),
+    [warehouses]
+  );
+
+  // A route's district is a model district (e.g. "Mumbai Suburban"), which may not have
+  // its own GeoJSON polygon — fall back to the polygon whose model mapping includes it.
+  const geoNameForRoute = (district) =>
+    districtCenters[district] != null
+      ? district
+      : Object.keys(districtCenters).find((k) => modelDistrictsFor(k).includes(district));
+
+  // One destination marker per receiving polygon, with the tonnes it receives.
+  const destinations = useMemo(() => {
+    if (!result) return [];
+    const byGeo = {};
+    for (const r of result.routes) {
+      const geoName = geoNameForRoute(r.district);
+      if (!geoName || !districtCenters[geoName]) continue;
+      const entry = (byGeo[geoName] ||= { geoName, center: districtCenters[geoName], received: 0, districts: new Set() });
+      entry.received += r.quantity;
+      entry.districts.add(r.district);
+    }
+    return Object.values(byGeo);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, districtCenters]);
+
   const style = (feature) => {
     const isFocused = feature.properties.district === focusGeoName;
     const stats = districtStats[feature.properties.district];
@@ -134,10 +173,6 @@ export default function AllocationMap({ result, districts = [], focusDistrict = 
   const onEachFeature = (feature, layer) => {
     const name = feature.properties.district;
     const stats = districtStats[name];
-    const center = layer.getBounds().getCenter();
-    setDistrictCenters((prev) =>
-      prev[name] ? prev : { ...prev, [name]: [center.lat, center.lng] }
-    );
 
     const tooltipLabel = stats
       ? `<strong>${name}</strong><br/>Demand: ${Math.round(stats.demand).toLocaleString()} t &middot; ` +
@@ -183,38 +218,47 @@ export default function AllocationMap({ result, districts = [], focusDistrict = 
             onEachFeature={onEachFeature}
           />
         )}
-        {Object.entries(WAREHOUSE_COORDS).map(([wh, coords]) => (
-          <Marker key={wh} position={coords} icon={warehouseIcon(warehousesServingFocus.has(wh))}>
-            <Popup>
-              <strong>{wh.replace("WH_", "")}</strong> warehouse
-              {result && (
-                <>
-                  <br />
-                  Serving {(routesByWarehouse[wh] || []).length} district
-                  {(routesByWarehouse[wh] || []).length === 1 ? "" : "s"} this run
-                </>
-              )}
-            </Popup>
-          </Marker>
-        ))}
+        {Object.entries(WAREHOUSE_COORDS).map(([wh, coords]) => {
+          const whRoutes = routesByWarehouse[wh] || [];
+          const dispatched = whRoutes.reduce((s, r) => s + r.quantity, 0);
+          const stock = stockByWarehouse[wh];
+          return (
+            <Marker key={wh} position={coords} icon={warehouseIcon(warehousesServingFocus.has(wh))}>
+              <Tooltip permanent direction="right" offset={[14, 0]} className="warehouse-label">
+                {wh.replace("WH_", "")}
+              </Tooltip>
+              <Popup>
+                <strong>{wh.replace("WH_", "")}</strong> FCI warehouse
+                {stock != null && (
+                  <>
+                    <br />
+                    Stock available: {Math.round(stock).toLocaleString()} t
+                  </>
+                )}
+                {result && (
+                  <>
+                    <br />
+                    Dispatched this run: {Math.round(dispatched).toLocaleString()} t
+                    <br />
+                    Serving {whRoutes.length} district{whRoutes.length === 1 ? "" : "s"}
+                    {whRoutes.length > 0 && `: ${whRoutes.map((r) => r.district).join(", ")}`}
+                  </>
+                )}
+              </Popup>
+            </Marker>
+          );
+        })}
         {result &&
           Object.entries(routesByWarehouse).map(([wh, routes]) =>
             routes.map((r) => {
-              // r.district is a model district name (e.g. "Mumbai Suburban"), which
-              // may not have its own GeoJSON polygon — fall back to whichever
-              // polygon's model-district mapping includes it (e.g. the "Mumbai" one).
-              const geoName =
-                districtCenters[r.district] != null
-                  ? r.district
-                  : Object.keys(districtCenters).find((k) => modelDistrictsFor(k).includes(r.district));
-              const to = districtCenters[geoName];
+              const to = districtCenters[geoNameForRoute(r.district)];
               const from = WAREHOUSE_COORDS[wh];
               if (!to || !from) return null;
 
               const isFocusedRoute = focusDistrict != null && r.district === focusDistrict;
               const dimmed = focusDistrict != null && !isFocusedRoute;
-              const km = distanceLookup[`${wh}|${r.district}`];
-              const cost = km != null ? r.quantity * km * COST_PER_TONNE_PER_KM : null;
+              const km = r.distance_km ?? distanceLookup[`${wh}|${r.district}`];
+              const cost = r.cost ?? (km != null ? r.quantity * km * COST_PER_TONNE_PER_KM : null);
               const weight = isFocusedRoute
                 ? Math.min(10, 2 + r.quantity / 1200)
                 : Math.min(8, 1 + r.quantity / 1500);
@@ -268,6 +312,32 @@ export default function AllocationMap({ result, districts = [], focusDistrict = 
               );
             })
           )}
+        {/* Destination markers go after the routes so line ends never cover them. */}
+        {destinations.map((dest) => {
+          const isFocused = focusGeoName != null && dest.geoName === focusGeoName;
+          const dimmed = focusGeoName != null && !isFocused;
+          return (
+            <CircleMarker
+              key={`dest-${dest.geoName}`}
+              center={dest.center}
+              radius={isFocused ? 8 : 5}
+              pane="markerPane"
+              pathOptions={{
+                color: "#b45309",
+                weight: 2,
+                fillColor: "#ffffff",
+                fillOpacity: dimmed ? 0.4 : 1,
+                opacity: dimmed ? 0.35 : 1,
+              }}
+            >
+              <Tooltip>
+                <strong>{[...dest.districts].join(" + ")}</strong> (destination)
+                <br />
+                Receives {Math.round(dest.received).toLocaleString()} t
+              </Tooltip>
+            </CircleMarker>
+          );
+        })}
       </MapContainer>
     </div>
   );

@@ -6,13 +6,33 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
 from sqlalchemy.orm import Session
 
-from src.simulation import run_scenario, predict_demand_only
-from src.config import SCENARIOS
+from src.simulation import (
+    run_scenario,
+    predict_demand_only,
+    demand_history as _demand_history,
+    compare_scenarios as _compare_scenarios,
+    latest_warehouse_stock,
+)
+from src.config import SCENARIOS, DISTRICTS
 from backend.models import ScenarioRun, DistrictResult, AllocationRoute
 
 
 def list_scenarios():
     return list(SCENARIOS.keys())
+
+
+def warehouse_stock() -> dict:
+    return latest_warehouse_stock()
+
+
+def demand_history(district: str = None, months: int = 24) -> dict:
+    if district is not None and district not in DISTRICTS:
+        raise ValueError(f"Unknown district: {district}")
+    return {"district": district, "series": _demand_history(district, months)}
+
+
+def compare_scenarios() -> list:
+    return _compare_scenarios()
 
 
 def predict_demand(scenario_name: str) -> dict:
@@ -23,9 +43,12 @@ def predict_demand(scenario_name: str) -> dict:
     return {
         "scenario": scenario_name,
         "total_demand": result["total_demand"],
+        "total_actual_demand": result["total_actual_demand"],
+        "actual_month": result["actual_month"],
         "total_supply": result["total_supply"],
         "district_demand": [
-            {"district": d, "demand": v} for d, v in result["demand"].items()
+            {"district": d, "demand": v, "actual": result["actual_demand"][d]}
+            for d, v in result["demand"].items()
         ],
     }
 
@@ -56,6 +79,8 @@ def execute_and_save_scenario(db: Session, scenario_name: str) -> ScenarioRun:
             baseline_unmet=result["baseline"]["unmet"][district],
             optimized_allocation=result["optimized"]["allocation"][district],
             optimized_unmet=result["optimized"]["unmet"][district],
+            baseline_cost=result["baseline"]["district_cost"][district],
+            optimized_cost=result["optimized"]["district_cost"][district],
         ))
 
     for route in result["optimized"]["routes"]:

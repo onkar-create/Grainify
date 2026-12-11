@@ -16,9 +16,11 @@ def _latest_district_snapshot(df: pd.DataFrame) -> pd.DataFrame:
     return df.sort_values("date").groupby("district").tail(1).reset_index(drop=True)
 
 
-def _latest_warehouse_stock() -> dict:
+def latest_warehouse_stock() -> dict:
+    """{warehouse: tonnes in stock} from the most recent FCI stock reading."""
     paths = generate_all()
     fci = pd.read_csv(paths["fci_stock"], parse_dates=["date"])
+    fci = fci[fci["warehouse"].isin(WAREHOUSES)]  # Maharashtra warehouses only
     latest = fci.sort_values("date").groupby("warehouse").tail(1)
     return dict(zip(latest["warehouse"], latest["stock_tonnes"]))
 
@@ -42,14 +44,35 @@ def predict_demand_only(scenario_name: str = "Severe El Nino") -> dict:
     model = load_model()
     predicted = predict_demand(model, scenario_df) * SCENARIOS[scenario_name]["demand_multiplier"]
     demand = dict(zip(scenario_df["district"], predicted))
-    supply = _latest_warehouse_stock()
+    supply = latest_warehouse_stock()
+
+    # The most recent recorded (actual) month, so the forecast can be shown next to it.
+    actual_demand = dict(zip(snapshot["district"], snapshot["demand_tonnes"]))
 
     return {
         "scenario": scenario_name,
         "demand": demand,
+        "actual_demand": actual_demand,
+        "actual_month": snapshot["date"].max().strftime("%Y-%m-%d"),
         "total_demand": sum(demand.values()),
+        "total_actual_demand": sum(actual_demand.values()),
         "total_supply": sum(supply.values()),
     }
+
+
+def demand_history(district: str = None, months: int = 24) -> list:
+    """
+    Actual monthly PDS demand (tonnes) for the last `months` months — for one district,
+    or summed across all of Maharashtra when `district` is None.
+    """
+    df = get_master_dataset()
+    if district is not None:
+        df = df[df["district"] == district]
+    monthly = df.groupby("date", as_index=False)["demand_tonnes"].sum().sort_values("date").tail(months)
+    return [
+        {"date": d.strftime("%Y-%m-%d"), "demand": float(v)}
+        for d, v in zip(monthly["date"], monthly["demand_tonnes"])
+    ]
 
 
 def run_scenario(scenario_name: str = "Severe El Nino") -> dict:
@@ -61,7 +84,7 @@ def run_scenario(scenario_name: str = "Severe El Nino") -> dict:
     predicted = predict_demand(model, scenario_df) * SCENARIOS[scenario_name]["demand_multiplier"]
     demand = dict(zip(scenario_df["district"], predicted))
 
-    supply = _latest_warehouse_stock()
+    supply = latest_warehouse_stock()
 
     optimized = optimized_allocation(supply, demand)
     baseline = baseline_proportional_allocation(supply, demand)
@@ -96,6 +119,43 @@ def run_scenario(scenario_name: str = "Severe El Nino") -> dict:
         "cost_savings_pct": cost_savings_pct,
         "unmet_reduction_pct": unmet_reduction_pct,
     }
+
+
+def compare_scenarios() -> list:
+    """
+    Runs every El Nino scenario (Normal, Mild, Severe) against the same warehouse stock
+    and returns, for each one, statewide totals plus per-district figures — the data
+    behind the dashboard's Impact Analysis. Nothing is saved to run history.
+    """
+    comparison = []
+    for name, params in SCENARIOS.items():
+        result = run_scenario(name)
+        demand, opt, base = result["demand"], result["optimized"], result["baseline"]
+        total_demand = sum(demand.values())
+        comparison.append({
+            "scenario": name,
+            "rainfall_anomaly_pct": params["rainfall_anomaly_pct"],
+            "total_demand": total_demand,
+            "total_supply": sum(result["supply"].values()),
+            "baseline_unmet": base["total_unmet"],
+            "optimized_unmet": opt["total_unmet"],
+            "baseline_cost": base["total_cost"],
+            "optimized_cost": opt["total_cost"],
+            "cost_savings_pct": result["cost_savings_pct"],
+            "unmet_reduction_pct": result["unmet_reduction_pct"],
+            "districts": [
+                {
+                    "district": d,
+                    "demand": demand[d],
+                    "baseline_unmet": base["unmet"][d],
+                    "optimized_unmet": opt["unmet"][d],
+                    "baseline_cost": base["district_cost"][d],
+                    "optimized_cost": opt["district_cost"][d],
+                }
+                for d in demand
+            ],
+        })
+    return comparison
 
 
 def print_summary(result: dict):

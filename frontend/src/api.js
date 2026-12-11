@@ -40,6 +40,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ scenario }),
     }),
+  getDemandHistory: (district = null, months = 24) => {
+    const params = new URLSearchParams({ months: String(months) });
+    if (district) params.set("district", district);
+    return request(`/api/demand-history?${params}`);
+  },
+  getScenarioComparison: () => request("/api/scenario-comparison"),
   getHistory: (limit = 20) => request(`/api/history?limit=${limit}`),
   getRunDetail: (id) => request(`/api/history/${id}`),
 };

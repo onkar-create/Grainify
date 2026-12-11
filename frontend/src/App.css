@@ -433,6 +433,91 @@ select {
   color: var(--danger);
 }
 
+.kpi-hint {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+  margin-top: 4px;
+}
+
+.section-label {
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+  text-transform: uppercase;
+}
+
+.section-label.focused {
+  color: var(--primary-dark);
+}
+
+.section-title {
+  font-size: 1.15rem;
+  margin: 8px 0 4px;
+}
+
+.section-note {
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  margin: 0 0 16px;
+}
+
+.card-note {
+  color: var(--text-muted);
+  font-size: 0.8rem;
+  margin: -8px 0 12px;
+}
+
+.table-total td {
+  font-weight: 700;
+  border-top: 2px solid var(--border);
+}
+
+.table-row-current {
+  background: #f1f5ff;
+}
+
+.legend-line {
+  display: inline-block;
+  width: 18px;
+  height: 0;
+  border-top: 3px solid #b45309;
+  vertical-align: middle;
+}
+
+.legend-dest {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 2px solid #b45309;
+  background: #fff;
+}
+
+.legend-wh {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.6rem;
+  font-weight: 700;
+}
+
+.warehouse-label {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid var(--border);
+  box-shadow: none;
+  font-weight: 700;
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  color: var(--primary-dark);
+}
+
 .chart-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));

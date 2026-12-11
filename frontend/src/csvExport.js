@@ -17,18 +17,32 @@ function triggerDownload(filename, content) {
 
 /** Exports the optimized warehouse -> district routing plan for a scenario run. */
 export function downloadDistributionPlanCsv(result) {
-  const rows = [["Warehouse", "District", "Quantity (tonnes)"]];
+  const round = (v) => (v == null ? "" : Math.round(v));
+  const rows = [["Warehouse", "District", "Quantity (tonnes)", "Distance (km)", "Transport cost (INR)"]];
   for (const r of result.routes) {
-    rows.push([r.warehouse.replace("WH_", ""), r.district, Math.round(r.quantity)]);
+    rows.push([r.warehouse.replace("WH_", ""), r.district, Math.round(r.quantity), r.distance_km ?? "", round(r.cost)]);
   }
   rows.push([]);
-  rows.push(["District", "Demand (t)", "Optimized Allocation (t)", "Unmet (t)"]);
+  rows.push([
+    "District",
+    "Demand (t)",
+    "Baseline Allocation (t)",
+    "Baseline Unmet (t)",
+    "Baseline Transport Cost (INR)",
+    "Optimized Allocation (t)",
+    "Optimized Unmet (t)",
+    "Optimized Transport Cost (INR)",
+  ]);
   for (const d of result.district_results) {
     rows.push([
       d.district,
       Math.round(d.demand),
+      Math.round(d.baseline_allocation),
+      Math.round(d.baseline_unmet),
+      round(d.baseline_cost),
       Math.round(d.optimized_allocation),
       Math.round(d.optimized_unmet),
+      round(d.optimized_cost),
     ]);
   }
 
