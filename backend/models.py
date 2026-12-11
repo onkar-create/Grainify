@@ -33,6 +33,10 @@ class ScenarioRun(Base):
     optimized_unmet = Column(Float)
     cost_savings_pct = Column(Float)
     unmet_reduction_pct = Column(Float)
+    # Cost of delivering the baseline's exact per-district amounts with Min-Cost
+    # Max-Flow routing: the like-for-like comparison with baseline_cost. Nullable:
+    # runs saved before this column existed don't have it.
+    same_grain_cost = Column(Float, nullable=True)
 
     district_results = relationship(
         "DistrictResult", back_populates="run", cascade="all, delete-orphan"
@@ -58,6 +62,9 @@ class DistrictResult(Base):
     # Nullable: runs saved before these columns existed don't have them.
     baseline_cost = Column(Float, nullable=True)
     optimized_cost = Column(Float, nullable=True)
+    # This district's share of ScenarioRun.same_grain_cost (its baseline amount,
+    # routed by Min-Cost Max-Flow).
+    same_grain_cost = Column(Float, nullable=True)
 
     run = relationship("ScenarioRun", back_populates="district_results")
 

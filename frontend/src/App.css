@@ -474,18 +474,6 @@ select {
   border-top: 2px solid var(--border);
 }
 
-.table-row-current {
-  background: #f1f5ff;
-}
-
-.legend-line {
-  display: inline-block;
-  width: 18px;
-  height: 0;
-  border-top: 3px solid #b45309;
-  vertical-align: middle;
-}
-
 .legend-dest {
   display: inline-block;
   width: 10px;
@@ -863,36 +851,305 @@ thead th {
   background: #2563eb;
 }
 
-/* ---------- Recommendations ---------- */
-.rec-summary {
-  margin: 12px 0 0;
-  padding-left: 20px;
-  line-height: 1.55;
-}
-
-.rec-summary li + li {
-  margin-top: 6px;
-}
-
-.rec-list {
-  margin: 8px 0 0;
-  padding-left: 22px;
-}
-
-.rec-list li {
-  padding: 10px 0;
-  border-bottom: 1px solid var(--border);
-}
-
-.rec-row {
+/* ---------- Dashboard sections ---------- */
+.section-nav {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 8px 16px;
   flex-wrap: wrap;
+  gap: 8px;
+  margin: -8px 0 28px;
 }
 
-.rec-split {
+.section-nav a {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 6px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 0.85rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.section-nav a:hover {
+  border-color: var(--primary);
+  color: var(--primary-dark);
+}
+
+.dash-section {
+  /* Clear the sticky navbar when jumped to from the section bar. */
+  scroll-margin-top: 84px;
+  margin-bottom: 40px;
+}
+
+.dash-section > .section-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.3rem;
+  margin: 0 0 14px;
+  padding-bottom: 10px;
+  border-bottom: 2px solid var(--border);
+}
+
+.section-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #fff;
+  font-size: 0.85rem;
+  font-weight: 700;
+  flex: none;
+}
+
+.dash-section > .section-title .section-num {
+  width: 30px;
+  height: 30px;
+  font-size: 0.95rem;
+}
+
+.subsection-title {
+  font-size: 1.05rem;
+  margin: 0 0 6px;
+}
+
+.waiting-card {
+  text-align: center;
+  padding: 28px 24px;
   color: var(--text-muted);
+  border-style: dashed;
+  box-shadow: none;
+  margin-bottom: 24px;
+}
+
+.kpi-value.muted {
+  color: var(--text-muted);
+  font-size: 1.15rem;
+  font-weight: 600;
+  /* Same height as a number, so the cards stay aligned. */
+  min-height: 1.95rem;
+  display: flex;
+  align-items: center;
+}
+
+.workflow-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  list-style: none;
+  counter-reset: step;
+  margin: 0 0 20px;
+  padding: 0;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.workflow-steps li {
+  counter-increment: step;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workflow-steps li::before {
+  content: counter(step);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.workflow-steps li.done {
+  color: var(--text);
+}
+
+.workflow-steps li.done::before {
+  content: "✓";
+  background: var(--success);
+  border-color: var(--success);
+  color: #fff;
+}
+
+/* ---------- Optimization results table ---------- */
+thead th .cell-sub {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+.results-table td.results-after {
+  font-weight: 700;
+}
+
+.results-table td.change-good {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.results-table td.change-bad {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.results-table td.change-neutral {
+  color: var(--text-muted);
+}
+
+/* ---------- Optimized routes map ---------- */
+.route-arrow {
+  background: none;
+  border: none;
+}
+
+.route-arrow svg {
+  display: block;
+  overflow: visible;
+}
+
+.leaflet-tooltip.district-label {
+  background: transparent;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #23261f;
+  /* White halo: readable over light and dark district shading alike. */
+  text-shadow: 0 0 2px #fff, 0 0 2px #fff, 0 0 3px #fff, 0 0 4px #fff;
+}
+
+.leaflet-tooltip.district-label::before {
+  display: none;
+}
+
+.leaflet-tooltip.district-label.dimmed {
+  opacity: 0.4 !important;
+}
+
+.leaflet-tooltip.district-label.focused {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--primary-dark);
+}
+
+.route-popup {
+  min-width: 220px;
+}
+
+.route-popup-title {
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--primary-dark);
+}
+
+.route-popup table {
+  font-size: 0.82rem;
+}
+
+.route-popup th,
+.route-popup td {
+  padding: 3px 0;
+  border-bottom: none;
+}
+
+.route-popup th {
+  font-weight: 400;
+  color: var(--text-muted);
+  padding-right: 14px;
+}
+
+.route-popup td {
+  font-weight: 600;
+}
+
+.route-popup-note {
+  margin-top: 6px;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.legend-route {
+  vertical-align: middle;
+}
+
+/* Clicking a map shape (route or district) focuses its SVG path; the browser's focus
+   box around the shape's bounding rectangle is noise there. */
+.leaflet-container path.leaflet-interactive:focus {
+  outline: none;
+}
+
+/* Why the selected district's before/after figures changed (or didn't). */
+.district-reason {
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  border-radius: 6px;
+  background: #fbf6ee;
   font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.link-button {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: var(--primary-dark);
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+}
+
+.link-button:hover {
+  text-decoration: underline;
+}
+
+/* Before vs after: four small charts in one card (two per row on narrow screens). */
+.mini-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 20px;
+  margin-top: 12px;
+}
+
+.mini-chart-title {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+}
+
+@media (max-width: 980px) {
+  .mini-chart-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* The fair efficiency measure in the results table. */
+.results-table tr.row-key td {
+  background: #fbf6ee;
+}
+
+.results-table tr.row-key td:first-child {
+  font-weight: 700;
+}
+
+.csv-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.csv-buttons .btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }

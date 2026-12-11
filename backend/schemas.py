@@ -53,6 +53,7 @@ class DistrictResultOut(BaseModel):
     optimized_unmet: float
     baseline_cost: Optional[float] = None
     optimized_cost: Optional[float] = None
+    same_grain_cost: Optional[float] = None
 
 
 class AllocationRouteOut(BaseModel):
@@ -79,6 +80,7 @@ class ScenarioRunOut(BaseModel):
     optimized_unmet: float
     cost_savings_pct: float
     unmet_reduction_pct: float
+    same_grain_cost: Optional[float] = None
     district_results: List[DistrictResultOut] = []
     routes: List[AllocationRouteOut] = []
 

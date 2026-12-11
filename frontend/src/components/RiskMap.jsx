@@ -63,6 +63,11 @@ export default function RiskMap({ result, focusDistrict = null, onSelectDistrict
   }, [geoData, result]);
 
   const counts = countByRisk(result.district_results);
+  // Demand no plan can cover (stock below demand), as a share of demand: the average
+  // district's shortage even after the best possible distribution.
+  const statewideGapPct =
+    result.total_demand > 0 ? (100 * Math.max(0, result.total_demand - result.total_supply)) / result.total_demand : 0;
+  const highLine = RISK_LEVELS.find((l) => l.key === "medium").maxPct;
   const classesUsed = RISK_LEVELS.filter((l) => counts[l.key] > 0);
   const focusGeoName = focusDistrict ? geoJsonDistrictFor(focusDistrict) : null;
   const activeGeo = clickedGeo ?? focusGeoName;
@@ -176,10 +181,20 @@ export default function RiskMap({ result, focusDistrict = null, onSelectDistrict
               </span>
             </div>
           ))}
-          {classesUsed.length === 1 && (
+          {statewideGapPct > highLine ? (
             <p className="card-note" style={{ marginBottom: 0 }}>
-              Every district is at {classesUsed[0].risk.toLowerCase()} in this scenario.
+              Warehouse stock covers {(100 - statewideGapPct).toFixed(0)}% of predicted demand, so{" "}
+              {statewideGapPct.toFixed(1)}% of the state&apos;s demand cannot be met by any plan. That is above the{" "}
+              {highLine}% high-risk line, which is why{" "}
+              {counts.high === result.district_results.length ? "every district is" : `${counts.high} of ${result.district_results.length} districts are`}{" "}
+              red. The thresholds are fixed, not adjusted to the data.
             </p>
+          ) : (
+            classesUsed.length === 1 && (
+              <p className="card-note" style={{ marginBottom: 0 }}>
+                Every district is at {classesUsed[0].risk.toLowerCase()} in this scenario.
+              </p>
+            )
           )}
         </div>
       </aside>

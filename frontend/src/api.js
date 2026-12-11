@@ -45,7 +45,6 @@ export const api = {
     if (district) params.set("district", district);
     return request(`/api/demand-history?${params}`);
   },
-  getScenarioComparison: () => request("/api/scenario-comparison"),
   getHistory: (limit = 20) => request(`/api/history?limit=${limit}`),
   getRunDetail: (id) => request(`/api/history/${id}`),
 };

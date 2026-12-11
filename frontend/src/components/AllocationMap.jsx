@@ -1,5 +1,5 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
-import { MapContainer, TileLayer, GeoJSON, Marker, Polyline, CircleMarker, Tooltip, Popup, useMap } from "react-leaflet";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { MapContainer, TileLayer, GeoJSON, Marker, CircleMarker, Pane, Tooltip, Popup, useMap } from "react-leaflet";
 import L from "leaflet";
 import {
   WAREHOUSE_COORDS,
@@ -8,6 +8,7 @@ import {
   geoJsonDistrictFor,
   loadMaharashtraGeo,
 } from "../mapData";
+import RouteLayer from "./RouteLayer";
 
 // Validated sequential blue ramp (dataviz skill palette, steps 100-700): lightest
 // = near-zero unmet demand, darkest = most severe shortage.
@@ -22,6 +23,11 @@ function unmetColor(unmetPct) {
 // whose routes came without the cost the API now returns.
 const COST_PER_TONNE_PER_KM = 2.5;
 
+// Which side of its marker each warehouse's name goes on (default: right). Mumbai's
+// right and Nagpur's right are crowded with neighbouring district names.
+const WAREHOUSE_LABEL_SIDE = { WH_Mumbai: "left", WH_Nagpur: "top" };
+const LABEL_OFFSET = { right: [14, 0], left: [-14, 0], top: [0, -14] };
+
 function warehouseIcon(active = false) {
   return L.divIcon({
     className: "warehouse-marker",
@@ -31,10 +37,24 @@ function warehouseIcon(active = false) {
   });
 }
 
+// Maharashtra's own extent: the map opens fitted to it (fractional zoom fills the card).
+const MAHARASHTRA_VIEW = [
+  [15.6, 72.6],
+  [22.1, 80.9],
+];
+
+/** Flies to the focused district, and back to the whole state when focus is cleared. */
 function FlyToDistrict({ target }) {
   const map = useMap();
+  const hadTarget = useRef(false);
   useEffect(() => {
-    if (target) map.flyTo(target, 8, { duration: 1 });
+    if (target) {
+      map.flyTo(target, 8, { duration: 1 });
+      hadTarget.current = true;
+    } else if (hadTarget.current) {
+      map.flyToBounds(MAHARASHTRA_VIEW, { duration: 1 });
+      hadTarget.current = false;
+    }
   }, [target, map]);
   return null;
 }
@@ -149,6 +169,30 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [result, districtCenters]);
 
+  // Every shipment of the Min-Cost Max-Flow plan, with the end points it is drawn between.
+  const routeItems = useMemo(() => {
+    if (!result) return [];
+    return result.routes
+      .map((r) => {
+        const from = WAREHOUSE_COORDS[r.warehouse];
+        const to = districtCenters[geoNameForRoute(r.district)];
+        if (!from || !to) return null;
+        const km = r.distance_km ?? distanceLookup[`${r.warehouse}|${r.district}`] ?? null;
+        return {
+          key: `${r.warehouse}|${r.district}`,
+          warehouse: r.warehouse.replace("WH_", ""),
+          district: r.district,
+          quantity: r.quantity,
+          km,
+          cost: r.cost ?? (km != null ? r.quantity * km * COST_PER_TONNE_PER_KM : null),
+          from,
+          to,
+        };
+      })
+      .filter(Boolean);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [result, districtCenters, distanceLookup]);
+
   const style = (feature) => {
     const isFocused = feature.properties.district === focusGeoName;
     const stats = districtStats[feature.properties.district];
@@ -192,8 +236,9 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
   return (
     <div className="map-wrapper">
       <MapContainer
-        center={[19.4, 76.5]}
-        zoom={6}
+        bounds={MAHARASHTRA_VIEW}
+        zoomSnap={0.25}
+        zoomDelta={0.5}
         minZoom={6}
         maxZoom={11}
         scrollWheelZoom={false}
@@ -205,9 +250,10 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
           url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
         />
-        {focusGeoName && districtCenters[focusGeoName] && (
-          <FlyToDistrict target={districtCenters[focusGeoName]} />
-        )}
+        {/* Always mounted: it must still be there when focus is cleared, to fly back out. */}
+        <FlyToDistrict target={(focusGeoName && districtCenters[focusGeoName]) || null} />
+        {/* District names sit under the warehouse markers and their labels. */}
+        <Pane name="district-labels" style={{ zIndex: 590 }} />
         {geoData && (
           <GeoJSON
             ref={geoJsonRef}
@@ -222,7 +268,12 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
           const stock = stockByWarehouse[wh];
           return (
             <Marker key={wh} position={coords} icon={warehouseIcon(warehousesServingFocus.has(wh))}>
-              <Tooltip permanent direction="right" offset={[14, 0]} className="warehouse-label">
+              <Tooltip
+                permanent
+                direction={WAREHOUSE_LABEL_SIDE[wh] || "right"}
+                offset={LABEL_OFFSET[WAREHOUSE_LABEL_SIDE[wh] || "right"]}
+                className="warehouse-label"
+              >
                 {wh.replace("WH_", "")}
               </Tooltip>
               <Popup>
@@ -246,77 +297,21 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
             </Marker>
           );
         })}
-        {result &&
-          Object.entries(routesByWarehouse).map(([wh, routes]) =>
-            routes.map((r) => {
-              const to = districtCenters[geoNameForRoute(r.district)];
-              const from = WAREHOUSE_COORDS[wh];
-              if (!to || !from) return null;
-
-              const isFocusedRoute = focusDistrict != null && r.district === focusDistrict;
-              const dimmed = focusDistrict != null && !isFocusedRoute;
-              const km = r.distance_km ?? distanceLookup[`${wh}|${r.district}`];
-              const cost = r.cost ?? (km != null ? r.quantity * km * COST_PER_TONNE_PER_KM : null);
-              const weight = isFocusedRoute
-                ? Math.min(10, 2 + r.quantity / 1200)
-                : Math.min(8, 1 + r.quantity / 1500);
-
-              // Leaflet renders markers in "markerPane", which sits ABOVE the default
-              // overlay pane used by polylines/polygons — so a short route between a
-              // warehouse and a nearby district can end up hidden entirely under the
-              // warehouse's icon. Promoting the focused route into markerPane (plus a
-              // light casing line for contrast) keeps it visible regardless of length
-              // or how dark the underlying district shading is.
-              return (
-                <Fragment key={`${wh}-${r.district}`}>
-                  {isFocusedRoute && (
-                    <Polyline
-                      positions={[from, to]}
-                      pane="markerPane"
-                      pathOptions={{ color: "#fff7ec", weight: weight + 5, opacity: 0.9 }}
-                    />
-                  )}
-                  <Polyline
-                    positions={[from, to]}
-                    pane={isFocusedRoute ? "markerPane" : undefined}
-                    pathOptions={{
-                      color: "#b45309",
-                      weight,
-                      opacity: dimmed ? 0.15 : isFocusedRoute ? 0.95 : 0.55,
-                    }}
-                  >
-                    <Tooltip sticky>
-                      {wh.replace("WH_", "")} &rarr; {r.district}: {Math.round(r.quantity).toLocaleString()} t
-                    </Tooltip>
-                    <Popup>
-                      <strong>{wh.replace("WH_", "")}</strong> &rarr; <strong>{r.district}</strong>
-                      <br />
-                      Quantity: {Math.round(r.quantity).toLocaleString()} t
-                      {km != null && (
-                        <>
-                          <br />
-                          Distance: {km} km
-                        </>
-                      )}
-                      {cost != null && (
-                        <>
-                          <br />
-                          Transport cost: &#8377;{Math.round(cost).toLocaleString()}
-                        </>
-                      )}
-                    </Popup>
-                  </Polyline>
-                </Fragment>
-              );
-            })
-          )}
+        {result && <RouteLayer routes={routeItems} focusDistrict={focusDistrict} />}
         {/* Destination markers go after the routes so line ends never cover them. */}
         {destinations.map((dest) => {
           const isFocused = focusGeoName != null && dest.geoName === focusGeoName;
           const dimmed = focusGeoName != null && !isFocused;
+          // A district with its own warehouse is already named by the warehouse label.
+          const hasWarehouseLabel = WAREHOUSE_COORDS[`WH_${dest.geoName}`] != null;
+          const label = [...dest.districts].join(" + ");
+          const sources = result.routes
+            .filter((r) => dest.districts.has(r.district))
+            .map((r) => `${r.warehouse.replace("WH_", "")} (${Math.round(r.quantity).toLocaleString()} t)`);
           return (
             <CircleMarker
-              key={`dest-${dest.geoName}`}
+              // Remounted when focus changes, so the label's class (dimmed or not) updates.
+              key={`dest-${dest.geoName}-${isFocused}-${dimmed}`}
               center={dest.center}
               radius={isFocused ? 8 : 5}
               pane="markerPane"
@@ -328,11 +323,22 @@ export default function AllocationMap({ result, districts = [], warehouses = [],
                 opacity: dimmed ? 0.35 : 1,
               }}
             >
-              <Tooltip>
-                <strong>{[...dest.districts].join(" + ")}</strong> (destination)
+              {!hasWarehouseLabel || isFocused ? (
+                <Tooltip
+                  permanent
+                  pane="district-labels"
+                  direction="bottom"
+                  offset={[0, 3]}
+                  className={`district-label${dimmed ? " dimmed" : ""}${isFocused ? " focused" : ""}`}
+                >
+                  {label}
+                </Tooltip>
+              ) : null}
+              <Popup>
+                <strong>{label}</strong> (destination district)
                 <br />
-                Receives {Math.round(dest.received).toLocaleString()} t
-              </Tooltip>
+                Receives {Math.round(dest.received).toLocaleString()} t from {sources.join(", ")}
+              </Popup>
             </CircleMarker>
           );
         })}

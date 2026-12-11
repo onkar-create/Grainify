@@ -3,9 +3,14 @@ import { riskLevel, shortagePct } from "../risk";
 
 const fmt = (v) => `${Math.round(v).toLocaleString()} t`;
 
-/** Every district's demand, allocated stock and shortage, worst first. */
-export default function ShortageTable({ result, selectedDistrict = "" }) {
+/**
+ * Every district's demand, allocated stock and shortage, worst first. With a district
+ * selected, only that district's row — unless `showAll`, which pins it to the top.
+ */
+export default function ShortageTable({ result, selectedDistrict = "", showAll = false }) {
+  const onlySelected = Boolean(selectedDistrict) && !showAll;
   const rows = result.district_results
+    .filter((d) => !onlySelected || d.district === selectedDistrict)
     .map((d) => ({
       ...d,
       pct: shortagePct(d.optimized_unmet, d.demand),
@@ -49,15 +54,17 @@ export default function ShortageTable({ result, selectedDistrict = "" }) {
               <td>{fmt(d.baseline_unmet)}</td>
             </tr>
           ))}
-          <tr className="table-total">
-            <td>All districts</td>
-            <td />
-            <td>{fmt(totalDemand)}</td>
-            <td>{fmt(total("optimized_allocation"))}</td>
-            <td>{fmt(totalShortage)}</td>
-            <td>{shortagePct(totalShortage, totalDemand).toFixed(1)}%</td>
-            <td>{fmt(total("baseline_unmet"))}</td>
-          </tr>
+          {!onlySelected && (
+            <tr className="table-total">
+              <td>All districts</td>
+              <td />
+              <td>{fmt(totalDemand)}</td>
+              <td>{fmt(total("optimized_allocation"))}</td>
+              <td>{fmt(totalShortage)}</td>
+              <td>{shortagePct(totalShortage, totalDemand).toFixed(1)}%</td>
+              <td>{fmt(total("baseline_unmet"))}</td>
+            </tr>
+          )}
         </tbody>
       </table>
     </div>

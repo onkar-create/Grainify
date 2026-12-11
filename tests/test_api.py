@@ -106,6 +106,8 @@ def test_warehouses(client, token):
     assert len(data) == 7
     for w in data:
         assert w["current_stock_tonnes"] > 0
+        # Stock never exceeds what the warehouse can store.
+        assert w["current_stock_tonnes"] <= w["capacity_tonnes"]
         assert w["capacity_tonnes"] > 0
         assert w["region"]
         assert w["wheat_stock_tonnes"] > 0 and w["rice_stock_tonnes"] > 0
@@ -157,9 +159,13 @@ def test_run_scenario_success(client, token):
     assert data["scenario"] == "Mild El Nino"
     assert data["total_demand"] > 0
     assert len(data["district_results"]) == 35
-    # equity floor: no district should be left at 0% of its demand
+    # Grainify never gives a district less than today's method, and leaves none at 0%
     for d in data["district_results"]:
-        assert d["optimized_allocation"] >= 0.49 * d["demand"] - 1  # small rounding slack
+        assert d["optimized_allocation"] >= d["baseline_allocation"] - 0.01  # 1 kg solver resolution
+        assert d["optimized_allocation"] >= 0.3 * d["demand"]
+    # Like-for-like: the baseline's own grain, routed by Min-Cost Max-Flow, never costs more
+    assert data["same_grain_cost"] <= data["baseline_cost"] + 1e-6
+    assert sum(d["same_grain_cost"] for d in data["district_results"]) == pytest.approx(data["same_grain_cost"])
     # routes: every warehouse->district edge should carry a positive quantity
     assert len(data["routes"]) > 0
     for r in data["routes"]:
@@ -246,7 +252,7 @@ def test_add_missing_columns_upgrades_old_database(tmp_path):
     add_missing_columns(engine)
 
     columns = {c["name"] for c in inspect(engine).get_columns("district_results")}
-    assert {"baseline_cost", "optimized_cost"} <= columns
+    assert {"baseline_cost", "optimized_cost", "same_grain_cost"} <= columns
     with engine.connect() as conn:
         assert conn.execute(text("SELECT district FROM district_results")).scalar() == "Latur"
 

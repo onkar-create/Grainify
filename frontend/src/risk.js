@@ -1,6 +1,6 @@
 // Food grain shortage risk, from a district's unmet demand as a share of its demand
-// after the optimized plan. Shared by the shortage table, the risk heatmap, the
-// recommendations and the CSV report so they always agree.
+// after the optimized plan. Shared by the shortage table, the risk heatmap and the
+// CSV report so they always agree.
 //
 // Colours are the dataviz status palette (good / warning / critical). A status colour
 // never carries meaning alone: it always comes with its icon and label.

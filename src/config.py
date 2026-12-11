@@ -88,6 +88,15 @@ WAREHOUSE_DISTRICT_DISTANCE_KM = {
 
 COST_PER_TONNE_PER_KM = 2.5  # INR, used to convert distance into a transport cost
 
+# Equity guarantee of the optimized plan (see network_optimizer.guaranteed_service_level).
+# Every district is guaranteed at least EQUITY_SHARE of an even split of the available
+# stock (stock / demand), and never less than MIN_SERVICE_LEVEL of its demand, as far as
+# the warehouses that reach it hold enough. In the simulation it is also capped so that
+# no district gets less than the baseline gives it. Raising EQUITY_SHARE spreads
+# shortages more evenly but leaves the optimizer less room to cut transport cost.
+EQUITY_SHARE = 0.9
+MIN_SERVICE_LEVEL = 0.5
+
 # El Nino severity presets used by the simulation / dashboard scenario picker
 SCENARIOS = {
     "Normal":        {"rainfall_anomaly_pct": 0,   "demand_multiplier": 1.00},

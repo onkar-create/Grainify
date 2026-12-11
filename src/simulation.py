@@ -8,7 +8,7 @@ import pandas as pd
 from src.config import SCENARIOS, WAREHOUSES
 from src.preprocessing import get_master_dataset
 from src.forecasting import load_model, predict_demand, FEATURES
-from src.network_optimizer import optimized_allocation, baseline_proportional_allocation
+from src.network_optimizer import optimized_allocation, baseline_proportional_allocation, min_cost_routing
 from src.generate_synthetic_data import generate_all
 
 
@@ -86,8 +86,13 @@ def run_scenario(scenario_name: str = "Severe El Nino") -> dict:
 
     supply = latest_warehouse_stock()
 
-    optimized = optimized_allocation(supply, demand)
     baseline = baseline_proportional_allocation(supply, demand)
+    # No district may get less from Grainify than from today's method: the plan keeps
+    # each district's baseline amount (routed more cheaply) and gives the stock the
+    # baseline leaves in the warehouses to the districts it serves worst.
+    optimized = optimized_allocation(supply, demand, protect=baseline["allocation"])
+    # Like-for-like check: the baseline's exact amounts, routed by Min-Cost Max-Flow.
+    same_grain = min_cost_routing(supply, baseline["allocation"])
 
     # Compare cost per tonne actually delivered, not raw total cost. Grainify's equity
     # floor typically delivers more total tonnes than the naive baseline (which just
@@ -118,6 +123,7 @@ def run_scenario(scenario_name: str = "Severe El Nino") -> dict:
         "baseline": baseline,
         "cost_savings_pct": cost_savings_pct,
         "unmet_reduction_pct": unmet_reduction_pct,
+        "same_grain": same_grain,
     }
 
 

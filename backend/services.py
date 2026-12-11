@@ -87,6 +87,7 @@ def execute_and_save_scenario(db: Session, scenario_name: str) -> ScenarioRun:
         optimized_unmet=result["optimized"]["total_unmet"],
         cost_savings_pct=result["cost_savings_pct"],
         unmet_reduction_pct=result["unmet_reduction_pct"],
+        same_grain_cost=result["same_grain"]["total_cost"],
     )
 
     for district in result["demand"]:
@@ -99,6 +100,7 @@ def execute_and_save_scenario(db: Session, scenario_name: str) -> ScenarioRun:
             optimized_unmet=result["optimized"]["unmet"][district],
             baseline_cost=result["baseline"]["district_cost"][district],
             optimized_cost=result["optimized"]["district_cost"][district],
+            same_grain_cost=result["same_grain"]["district_cost"][district],
         ))
 
     for route in result["optimized"]["routes"]:

@@ -81,7 +81,7 @@ export default function History() {
           <div className="history-header">
             <span>Scenario</span>
             <span>Run at</span>
-            <span>Cost savings</span>
+            <span>Cost per tonne saved</span>
             <span>Unmet reduction</span>
           </div>
           {runs.map((r) => (

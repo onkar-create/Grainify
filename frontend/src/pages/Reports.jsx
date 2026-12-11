@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
-import { LineChart, Line, XAxis, YAxis, Tooltip, Legend, ResponsiveContainer, CartesianGrid } from "recharts";
+import { LineChart, Line, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
 import { api } from "../api";
 import KpiCard from "../components/KpiCard";
 
@@ -91,7 +91,7 @@ export default function Reports() {
         <>
           <div className="kpi-grid">
             <KpiCard label="Total runs" value={runs.length} />
-            <KpiCard label="Average cost reduction" value={`${averages.avgCostSavings.toFixed(1)}%`} positive />
+            <KpiCard label="Average cost per tonne saved" value={`${averages.avgCostSavings.toFixed(1)}%`} positive />
             <KpiCard label="Average unmet reduction" value={`${averages.avgUnmetReduction.toFixed(1)}%`} positive />
             <KpiCard
               label="Scenarios run"
@@ -101,7 +101,7 @@ export default function Reports() {
 
           <div className="chart-grid">
             <div className="card chart-card">
-              <h3>Cost reduction over time</h3>
+              <h3>Cost per tonne saved over time</h3>
               <ResponsiveContainer width="100%" height={280}>
                 <LineChart data={chartData} margin={{ top: 8, right: 16, left: 0, bottom: 8 }}>
                   <CartesianGrid strokeDasharray="3 3" stroke="#e7e2d6" vertical={false} />
@@ -111,7 +111,7 @@ export default function Reports() {
                     formatter={(v) => `${v}%`}
                     labelFormatter={(i) => `Run #${i} — ${chartData[i - 1]?.scenario || ""} (${chartData[i - 1]?.date || ""})`}
                   />
-                  <Line type="monotone" dataKey="cost_savings_pct" name="Cost reduction" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
+                  <Line type="monotone" dataKey="cost_savings_pct" name="Cost per tonne saved" stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
                 </LineChart>
               </ResponsiveContainer>
             </div>
@@ -141,7 +141,7 @@ export default function Reports() {
                     <th>Run #</th>
                     <th>Scenario</th>
                     <th>Date</th>
-                    <th>Cost reduction</th>
+                    <th>Cost per tonne saved</th>
                     <th>Unmet reduction</th>
                   </tr>
                 </thead>

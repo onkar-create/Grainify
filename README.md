@@ -134,8 +134,18 @@ Pages:
 python -m pytest tests/ -v
 ```
 
-Covers every endpoint plus a regression check that no district is ever left at 0%
-allocation (the equity floor in `src/network_optimizer.py`).
+Covers every endpoint, exact route pricing, the like-for-like cost check (the
+baseline's exact amounts routed by Min-Cost Max-Flow, `min_cost_routing`, never cost
+more than the baseline; the dashboard shows it as "Cost for the same grain"), and the
+optimizer's two guarantees (`optimized_allocation` in `src/network_optimizer.py`):
+
+- no district gets less grain than the proportional baseline gives it, so Grainify only
+  reroutes the baseline's grain more cheaply and delivers the stock the baseline leaves
+  in the warehouses;
+- every district gets a shared minimum share of its demand (`guaranteed_service_level`):
+  90% of an even split of the available stock (never under 50%), lowered only as far as
+  the warehouses' reach and the first guarantee require. Tune it with `EQUITY_SHARE` and
+  `MIN_SERVICE_LEVEL` in `src/config.py`.
 
 ## Data sources — what's real vs. synthetic right now
 

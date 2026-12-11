@@ -17,11 +17,23 @@ function triggerDownload(filename, content) {
   URL.revokeObjectURL(url);
 }
 
-/** Exports the optimized warehouse -> district routing plan for a scenario run. */
-export function downloadDistributionPlanCsv(result) {
+/**
+ * Exports the optimized warehouse -> district routing plan of a scenario run, straight
+ * from the run's own routes and district results. With `district`, only that district's
+ * shipments and summary row are written; without it, the whole Maharashtra plan.
+ */
+export function downloadDistributionPlanCsv(result, district = null) {
   const round = (v) => (v == null ? "" : Math.round(v));
+  const routes = (district ? result.routes.filter((r) => r.district === district) : result.routes)
+    .slice()
+    // Same order as the shipments table on the dashboard: largest shipment first.
+    .sort((a, b) => b.quantity - a.quantity);
+  const districtResults = district
+    ? result.district_results.filter((d) => d.district === district)
+    : result.district_results;
+
   const rows = [["Warehouse", "District", "Quantity (tonnes)", "Distance (km)", "Transport cost (INR)"]];
-  for (const r of result.routes) {
+  for (const r of routes) {
     rows.push([r.warehouse.replace("WH_", ""), r.district, Math.round(r.quantity), r.distance_km ?? "", round(r.cost)]);
   }
   rows.push([]);
@@ -36,7 +48,7 @@ export function downloadDistributionPlanCsv(result) {
     "Optimized Transport Cost (INR)",
     "Status",
   ]);
-  for (const d of result.district_results) {
+  for (const d of districtResults) {
     rows.push([
       d.district,
       Math.round(d.demand),
@@ -51,6 +63,7 @@ export function downloadDistributionPlanCsv(result) {
   }
 
   const csv = rows.map((row) => row.map(toCsvValue).join(",")).join("\n");
-  const filename = `grainify-distribution-plan-${result.scenario.replace(/\s+/g, "_")}-${result.id}.csv`;
+  const scope = (district || "All_Maharashtra").replace(/\s+/g, "_");
+  const filename = `grainify-distribution-plan-${result.scenario.replace(/\s+/g, "_")}-${scope}-run${result.id}.csv`;
   triggerDownload(filename, csv);
 }
