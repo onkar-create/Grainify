@@ -16,7 +16,7 @@ Group 15: Arya Parmar, Shravani Dhuri, Onkar Gajulwar · Guide: Prof. Deepali Ch
 | # | Item | Where |
 | --- | --- | --- |
 | 1 | One page document | [Documents/1_One_Page_Document](Documents/1_One_Page_Document) |
-| 2 | Scan copy of logbook | To be added |
+| 2 | Scan copy of logbook | [Documents/2_Logbook](Documents/2_Logbook) |
 | 3 | Report | [Documents/3_Report](Documents/3_Report) |
 | 4 | PPT | [Documents/4_PPT](Documents/4_PPT) |
 | 5 | Code with datasets | This repository: [`src/`](src) (forecasting and optimizer), [`backend/`](backend), [`frontend/`](frontend), [`tests/`](tests); datasets in [`data/`](data), trained model in [`models/`](models) |
